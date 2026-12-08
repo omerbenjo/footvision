@@ -1,0 +1,7 @@
+# Fixture manifest for `footvision eval ball --manifest tests/fixtures/eval/manifest.yaml`.
+version: 1
+videos:
+  - id: fixture-1080p
+    height: 1080
+    ball: tests/fixtures/eval/ball_gt.csv
+    pred: tests/fixtures/eval/ball_pred.parquet

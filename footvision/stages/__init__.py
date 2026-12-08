@@ -1,0 +1,31 @@
+"""Stage registry. Order matters only for deterministic topological sorting."""
+
+from __future__ import annotations
+
+from footvision.pipeline.dag import Stage
+from footvision.stages.ball import BallStage
+from footvision.stages.court import CourtStage
+from footvision.stages.insights import InsightsStage
+from footvision.stages.players import PlayersStage
+from footvision.stages.pose import PoseStage
+from footvision.stages.probe import ProbeStage
+from footvision.stages.rally import RallyStage
+from footvision.stages.stats import StatsStage
+from footvision.stages.touches import TouchesStage
+
+
+def all_stages() -> list[Stage]:
+    return [
+        ProbeStage(),
+        CourtStage(),
+        BallStage(),
+        PlayersStage(),
+        PoseStage(),
+        RallyStage(),
+        TouchesStage(),
+        StatsStage(),
+        InsightsStage(),
+    ]
+
+
+STAGE_NAMES = tuple(s.name for s in all_stages())

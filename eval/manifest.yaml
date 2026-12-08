@@ -1,0 +1,23 @@
+# FootVision fixed test set (spec "Success metrics and evaluation").
+#
+# Three fully annotated videos are kept here as a FIXED test set. They are NEVER used for
+# training: training code must call
+# footvision.evaluation.manifest.assert_not_in_test_set() on every training video.
+# Whole videos go to train or test, never single frames (avoids leakage between adjacent frames).
+#
+# Paths are relative to the repo root. Videos live under data/ (gitignored); annotation
+# files are small and are committed under eval/annotations/.
+#
+# Entry fields:
+#   id               unique name
+#   video            data/raw/<file>.mp4 (locates outputs/<video_id>/)
+#   ball             TrackNet CSV: Frame,Visibility,X,Y (Visibility 1 = visible, 0 = not)
+#   ball_visibility  tracknet (default) | bvv (upstream tool: 1 visible, 2 not, 0 unlabeled)
+#   rallies / touches / players   annotation files for later phases
+#
+# Example:
+#   - id: frishman-2026-12-01
+#     video: data/raw/frishman-2026-12-01.mp4
+#     ball: eval/annotations/frishman-2026-12-01_ball.csv
+version: 1
+videos: []
