@@ -21,9 +21,11 @@ class EvalEntry(BaseModel):
     ball: Path | None = None  # TrackNet CSV
     ball_visibility: VisibilityScheme = "tracknet"
     pred: Path | None = None  # explicit ball.parquet (otherwise from outputs/)
-    rallies: Path | None = None
-    touches: Path | None = None
-    players: Path | None = None
+    run_dir: Path | None = None  # explicit outputs/<video_id>/ (otherwise from `video`)
+    rallies: Path | None = None  # CSV rally_id,start_frame,end_frame
+    touches: Path | None = None  # CSV frame,player,body_part,type
+    players: Path | None = None  # CSV frame,player_id,x1,y1,x2,y2
+    court_points: Path | None = None  # CSV frame,x_px,y_px,x_m,y_m
 
 
 class EvalManifest(BaseModel):

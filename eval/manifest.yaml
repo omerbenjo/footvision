@@ -13,7 +13,8 @@
 #   video            data/raw/<file>.mp4 (locates outputs/<video_id>/)
 #   ball             TrackNet CSV: Frame,Visibility,X,Y (Visibility 1 = visible, 0 = not)
 #   ball_visibility  tracknet (default) | bvv (upstream tool: 1 visible, 2 not, 0 unlabeled)
-#   rallies / touches / players   annotation files for later phases
+#   rallies / touches / players / court_points   event CSVs (formats: eval/README.md)
+#   run_dir          explicit outputs/<video_id>/ when the video is not present
 #
 # Example:
 #   - id: frishman-2026-12-01

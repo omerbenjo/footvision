@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -281,32 +282,54 @@ def eval_ball_cmd(
     typer.echo(f"results: {result['results_path']}")
 
 
-def _later_phase(name: str) -> None:
-    from footvision.evaluation.stubs import LATER_PHASE_METRICS
+ManifestOpt = Annotated[Path, typer.Option(help="Test-set manifest.")]
+ResultsOpt = Annotated[Path, typer.Option(help="Where results JSON goes.")]
 
-    for m in LATER_PHASE_METRICS[name]:
-        typer.echo(
-            f"{m.component}: {m.metric} (target {m.target}) — implemented in Phase {m.phase}"
-        )
-    raise typer.Exit(2)
+
+def _print_eval(result: dict[str, Any]) -> None:
+    """Per-video and overall metrics with their MVP targets, as JSON."""
+    keys = ("pipeline_version", "metric", "target", "targets", "videos", "overall")
+    typer.echo(json.dumps({k: result[k] for k in keys if k in result}, indent=2))
+    typer.echo(f"results: {result['results_path']}")
 
 
 @eval_app.command("rally")
-def eval_rally_cmd() -> None:
-    """Rally segmentation metric (not implemented yet)."""
-    _later_phase("rally")
+def eval_rally_cmd(
+    manifest: ManifestOpt = Path("eval/manifest.yaml"),
+    results_dir: ResultsOpt = Path("eval/results"),
+    config: ConfigOpt = None,
+) -> None:
+    """Rally segmentation: mean IoU of annotated rallies vs predictions (target >= 0.85)."""
+    from footvision.evaluation.harness import eval_rally
+    from footvision.pipeline.version import pipeline_version
+
+    _print_eval(eval_rally(manifest, pipeline_version(_config(config, None)), results_dir))
 
 
 @eval_app.command("touches")
-def eval_touches_cmd() -> None:
-    """Touch detection / attribution / body-part metrics (not implemented yet)."""
-    _later_phase("touches")
+def eval_touches_cmd(
+    manifest: ManifestOpt = Path("eval/manifest.yaml"),
+    results_dir: ResultsOpt = Path("eval/results"),
+    config: ConfigOpt = None,
+) -> None:
+    """Touch F1 (+-3 frames), attribution and body-part accuracy."""
+    from footvision.evaluation.harness import eval_touches
+    from footvision.pipeline.version import pipeline_version
+
+    _print_eval(eval_touches(manifest, pipeline_version(_config(config, None)), results_dir))
 
 
 @eval_app.command("players")
-def eval_players_cmd() -> None:
-    """Player tracking and court mapping metrics (not implemented yet)."""
-    _later_phase("players")
+def eval_players_cmd(
+    manifest: ManifestOpt = Path("eval/manifest.yaml"),
+    results_dir: ResultsOpt = Path("eval/results"),
+    config: ConfigOpt = None,
+) -> None:
+    """ID switches per rally and court-mapping error on known check points."""
+    from footvision.evaluation.harness import eval_players
+    from footvision.pipeline.version import pipeline_version
+
+    _print_eval(eval_players(manifest, pipeline_version(_config(config, None)), results_dir))
 
 
 if __name__ == "__main__":
