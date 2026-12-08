@@ -102,6 +102,7 @@ export interface PlayersPreview {
   names: Record<string, string>;
   low_reliability: boolean;
   reasons: string[];
+  needs_recalibration_from: number | null;
 }
 
 export interface StageProgress {
@@ -117,6 +118,7 @@ export interface MatchStatus {
   low_reliability: boolean;
   pipeline_version: string | null;
   video_deleted: boolean;
+  needs_recalibration_from: number | null;
 }
 
 export interface TouchItem {
@@ -169,6 +171,14 @@ export interface ReportPlayer {
   shark_attacks: number;
   serve_landing: Point[];
   attack_landing: Point[];
+  heatmap: Heatmap;
+}
+
+export interface Heatmap {
+  cell_m: number;
+  origin: Point; // court metres of cell [0][0]'s corner
+  shape: [number, number]; // cells across (x), along (y)
+  seconds: number[][]; // [x][y]
 }
 
 export interface HistoryRow {
@@ -183,6 +193,7 @@ export interface HistoryRow {
 
 export interface Report {
   names: Record<string, string>;
+  court_size_m: number | null;
   low_reliability: boolean;
   summary: {
     points: Record<string, number>;
@@ -218,6 +229,7 @@ export const api = {
       net_top_px: Point[];
       size_m: number;
       image_size: [number, number];
+      frame_index: number;
       confirm: boolean;
     },
   ) => request<CalibrationResult>("POST", `/matches/${id}/calibration`, body),

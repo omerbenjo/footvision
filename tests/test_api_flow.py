@@ -231,6 +231,9 @@ def test_full_flow(env: dict[str, Any], tmp_path: Path) -> None:
     prev = r.json()
     assert set(prev["slots"]) == {"A1", "A2", "B1", "B2"} and prev["names"]["A1"] == "Dana"
     assert prev["slots"]["A1"]["image_url"].startswith("https://s3/")
+    assert prev["needs_recalibration_from"] == 120 and prev["low_reliability"]
+    st = c.get(f"/matches/{mid}/status", headers=env["owner"]).json()
+    assert st["needs_recalibration_from"] == 120
 
     # the crops detected as A1/A2 are really team B (Yoni, Gal), and vice versa
     assign = {
@@ -406,6 +409,7 @@ def _fake_run(fail_insights: bool) -> Any:
                 run_dir / "probe" / "probe.json",
                 PROBE,
             )
+            write_json(run_dir / "motion" / "motion.json", {"needs_recalibration_from": 120})
             (run_dir / "players" / "previews").mkdir(parents=True, exist_ok=True)
             slots = {}
             for slot in ("A1", "A2", "B1", "B2"):

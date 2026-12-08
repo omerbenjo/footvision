@@ -16,7 +16,7 @@ function Screen({ route }: { route: string[] }) {
     const id = route[1];
     switch (route[2]) {
       case "calibrate":
-        return <Calibrate id={id} />;
+        return <Calibrate id={id} frameIndex={Number(route[3] ?? 0) || 0} />;
       case "players":
         return <Players id={id} />;
       case "review":

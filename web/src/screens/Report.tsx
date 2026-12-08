@@ -1,7 +1,8 @@
 // Report (spec user flow step 6): summary, 3-5 insights with clips, court map with landing
 // points, per-player stats and comparison with the player's previous matches.
 
-import { api, type Point, SLOTS } from "../lib/api";
+import { useState } from "react";
+import { api, type Point, type Slot, SLOTS } from "../lib/api";
 import { BODY_PARTS } from "../lib/labels";
 import { go } from "../lib/route";
 import { useAsync } from "../lib/useAsync";
@@ -11,6 +12,7 @@ const pct = (v: number | null | undefined) => (v == null ? "-" : `${v}%`);
 
 export function Report({ id }: { id: string }) {
   const { data, error } = useAsync(() => api.report(id), [id]);
+  const [heat, setHeat] = useState<Slot | "">("");
   if (error) return <div className="card"><p className="error">{error}</p></div>;
   if (!data) return <div className="card"><p className="muted">טוען...</p></div>;
   const n = (s: string) => data.names[s] ?? s;
@@ -18,7 +20,7 @@ export function Report({ id }: { id: string }) {
     ...(data.players[s]?.serve_landing ?? []).map((p: Point) => ({ slot: s, kind: "serve" as const, p })),
     ...(data.players[s]?.attack_landing ?? []).map((p: Point) => ({ slot: s, kind: "attack" as const, p })),
   ]);
-  const size = 8.5;
+  const size = data.court_size_m ?? 8.5;
   return (
     <div className="report">
       <div className="card">
@@ -53,9 +55,16 @@ export function Report({ id }: { id: string }) {
 
       <div className="card row top">
         <div>
-          <h2>נחיתות</h2>
-          <Court size={size} points={points} />
+          <h2>מפת מגרש</h2>
+          <Court size={size} points={points} heatmap={heat ? data.players[heat]?.heatmap : null} />
           <p className="muted">● הגשה ■ התקפה</p>
+          <label>
+            מפת חום
+            <select value={heat} onChange={(e) => setHeat(e.target.value as Slot | "")}>
+              <option value="">ללא</option>
+              {SLOTS.map((s) => <option key={s} value={s}>{n(s)}</option>)}
+            </select>
+          </label>
         </div>
         <table>
           <thead>

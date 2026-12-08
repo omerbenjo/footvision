@@ -15,7 +15,7 @@ import {
 } from "../lib/calibration";
 import { go } from "../lib/route";
 
-export function Calibrate({ id }: { id: string }) {
+export function Calibrate({ id, frameIndex = 0 }: { id: string; frameIndex?: number }) {
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [natural, setNatural] = useState({ width: 0, height: 0 });
   const [clicks, setClicks] = useState(emptyClicks);
@@ -27,14 +27,14 @@ export function Calibrate({ id }: { id: string }) {
 
   useEffect(() => {
     let url: string | null = null;
-    api.frame(id).then(
+    api.frame(id, frameIndex).then(
       (b) => setFrameUrl((url = URL.createObjectURL(b))),
       (e) => setError(String(e.message ?? e)),
     );
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, frameIndex]);
 
   function click(e: React.MouseEvent<HTMLImageElement>) {
     if (!img.current) return;
@@ -51,6 +51,7 @@ export function Calibrate({ id }: { id: string }) {
         ...toRequest(clicks),
         size_m: size,
         image_size: [natural.width, natural.height],
+        frame_index: frameIndex,
         confirm,
       });
       setResult(r);
@@ -66,6 +67,7 @@ export function Calibrate({ id }: { id: string }) {
   return (
     <div className="card">
       <h2>כיול מגרש</h2>
+      {frameIndex > 0 && <p className="warn">המצלמה זזה במהלך הצילום: סמנו את המגרש מחדש על הפריים מהרגע שבו זה קרה.</p>}
       <p>{label ? <>לחצו על: <b>{label}</b> ({clicks.points.length + 1}/{CLICK_LABELS.length})</> : "כל הנקודות סומנו."}</p>
       <div className="row">
         <label>

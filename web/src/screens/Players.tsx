@@ -47,6 +47,12 @@ export function Players({ id }: { id: string }) {
   return (
     <div className="card">
       <h2>מי זה מי?</h2>
+      {data.needs_recalibration_from != null && (
+        <p className="warn">
+          המצלמה זזה במהלך הצילום.{" "}
+          <button className="link" onClick={() => go(`/m/${id}/calibrate/${data.needs_recalibration_from}`)}>כיול מחדש מאותו רגע</button>
+        </p>
+      )}
       {data.low_reliability && <p className="warn">איכות הסרטון נמוכה ({data.reasons.join(", ")}): הדוח יסומן באמינות נמוכה.</p>}
       <div className="crops">
         {Object.entries(data.slots).map(([detected, info]) => (

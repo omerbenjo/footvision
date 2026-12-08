@@ -187,7 +187,17 @@ def preview_job(match_id: str, env: WorkerEnv | None = None) -> None:
                         "image/jpeg",
                     )
                 slots[slot] = {**info, "preview_key": key}
-            m.players_summary = {"slots": slots, "reasons": probe.get("reasons", [])}
+            motion_path = run_dir / "motion" / "motion.json"
+            moved = (
+                read_json(motion_path).get("needs_recalibration_from")
+                if motion_path.is_file()
+                else None
+            )
+            m.players_summary = {
+                "slots": slots,
+                "reasons": probe.get("reasons", []),
+                "needs_recalibration_from": moved,
+            }
             m.status = "awaiting_players"
             session.commit()
         except Exception as exc:

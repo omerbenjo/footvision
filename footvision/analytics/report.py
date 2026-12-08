@@ -71,6 +71,7 @@ def build_report(
         "video_id": stats["video_id"],
         "pipeline_version": stats["pipeline_version"],
         "low_reliability": stats["low_reliability"],
+        "court_size_m": stats.get("court_size_m"),
         "names": stats["names"],
         "summary": {
             "points": {t: teams[t]["points_won"] for t in ("A", "B")},
@@ -92,6 +93,7 @@ def build_report(
                 "shark_attacks": p["shark_attacks"],
                 "serve_landing": p["serves"]["landing"],
                 "attack_landing": p["attacks"]["landing"],
+                "heatmap": p["heatmap"],
             }
             for s, p in stats["players"].items()
         },

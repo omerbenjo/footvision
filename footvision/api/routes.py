@@ -280,6 +280,7 @@ def get_players_preview(
         "names": {c.slot: c.name for c in consents},
         "low_reliability": m.low_reliability,
         "reasons": m.players_summary.get("reasons", []),
+        "needs_recalibration_from": m.players_summary.get("needs_recalibration_from"),
     }
 
 
@@ -358,6 +359,8 @@ def get_status(match_id: uuid.UUID, user: UserDep, session: SessionDep) -> dict[
         "low_reliability": m.low_reliability,
         "pipeline_version": m.pipeline_version,
         "video_deleted": m.video_deleted_at is not None,
+        # spec: if the camera moved, ask to re-calibrate from that frame
+        "needs_recalibration_from": (m.players_summary or {}).get("needs_recalibration_from"),
     }
 
 
