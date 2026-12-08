@@ -1,0 +1,59 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# --- Virtual environments ---
+.venv
+.venv/
+.venv.nosync/
+venv/
+env/
+
+# --- Secrets / local env ---
+.env
+.env.*
+!.env.example
+
+# --- Data, weights, media (never committed) ---
+data/*
+!data/README.md
+weights/*
+!weights/README.md
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.avi
+*.AVI
+*.pt
+*.pth
+*.onnx
+*.parquet
+!tests/fixtures/**/*.parquet
+
+# --- Pipeline outputs and caches ---
+outputs/
+eval/results/*
+!eval/results/.gitkeep
+.cache/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Training artefacts ---
+runs/
+training/runs/
+wandb/
+lightning_logs/
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+*.swp
+.DS_Store
