@@ -72,5 +72,5 @@ still slow:
 * **Docker Desktop** is paused, so the backend has been tested on SQLite with fakes. Run
   `docker compose up -d && uv run alembic upgrade head` once to check the real Postgres,
   Redis and MinIO path.
-* **CI workflow push** needs a GitHub token with the `workflow` scope (local branch
-  `ci-workflow`).
+* ~~CI workflow push~~: done. GitHub Actions runs the Python checks (all extras, CPU torch)
+  and the web checks on every push and PR.

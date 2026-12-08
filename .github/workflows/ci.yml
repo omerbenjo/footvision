@@ -5,9 +5,9 @@ on:
   pull_request:
 
 jobs:
-  checks:
+  python:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,8 +15,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - name: Install (CPU torch, api extra, dev group)
-        run: uv sync --locked --python 3.11 --extra api
+      - name: ffmpeg (clip and dataset tests)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install (CPU torch, all extras, dev group)
+        run: uv sync --locked --python 3.11 --all-extras
       - name: ruff check
         run: uv run ruff check
       - name: ruff format --check
@@ -25,5 +27,25 @@ jobs:
         run: uv run mypy footvision
       - name: pytest (no weights, no videos)
         run: uv run pytest -m "not weights and not video"
+      - name: Migrations render (offline SQL)
+        run: uv run alembic upgrade head --sql > /dev/null
       - name: CLI smoke
         run: uv run footvision --help
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
