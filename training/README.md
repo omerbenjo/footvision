@@ -25,3 +25,13 @@ Rules:
   `data/` are gitignored.
 * Each new checkpoint must beat the previous one on `footvision eval ball` before it replaces
   `ball.model` in `configs/pipeline.yaml`.
+
+## Player-only detector on Colab
+
+1. `uv run footvision train detector --dir data/roboflow/beach-volleyball-players-teams --dry-run`
+   builds `data/training/players/`, which holds one `player` class.
+2. Zip it with `cd data/training && zip -qr players_rfdetr.zip players`, then upload it to
+   `MyDrive/footvision/`.
+3. Open `training/colab/train_players_rfdetr.ipynb` in Colab (T4 GPU) and choose Run all.
+4. Put the resulting `checkpoint_best_total.pth` into `weights/`. Keep its attribution: the
+   data is CC BY 4.0.
