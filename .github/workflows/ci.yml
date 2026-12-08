@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install (CPU torch, api extra, dev group)
+        run: uv sync --locked --python 3.11 --extra api
+      - name: ruff check
+        run: uv run ruff check
+      - name: ruff format --check
+        run: uv run ruff format --check
+      - name: mypy
+        run: uv run mypy footvision
+      - name: pytest (no weights, no videos)
+        run: uv run pytest -m "not weights and not video"
+      - name: CLI smoke
+        run: uv run footvision --help
