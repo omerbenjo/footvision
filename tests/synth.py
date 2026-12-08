@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
+import pandas as pd
 
 from footvision.court import Calibration, CourtClicks, CourtMapper, calibrate, court_corners_m
 
@@ -121,3 +122,73 @@ def skeleton_px(cam: Camera, x: float, y: float, kick: str | None = None) -> np.
     """(17, 3) pixel keypoints with confidence 0.9."""
     px = cam.project(skeleton_3d(x, y, kick))
     return np.hstack([px, np.full((17, 1), 0.9)])
+
+
+# ----------------------------------------------------------------------------- ball
+G = np.array([0.0, 0.0, -9.81])
+BALL_R = 0.11
+
+
+def flight(p0: tuple[float, float, float], p1: tuple[float, float, float], t: float) -> np.ndarray:
+    """Projectile from p0 to p1 in `t` seconds, sampled at FPS (both ends included)."""
+    a, b = np.asarray(p0, dtype=np.float64), np.asarray(p1, dtype=np.float64)
+    v0 = (b - a - 0.5 * G * t**2) / t
+    ts = np.arange(0, round(t * FPS) + 1) / FPS
+    return np.asarray(a + np.outer(ts, v0) + 0.5 * np.outer(ts**2, G), dtype=np.float64)
+
+
+def rest(p: tuple[float, float, float], seconds: float) -> np.ndarray:
+    return np.tile(np.asarray(p, dtype=np.float64), (round(seconds * FPS), 1))
+
+
+def hidden(seconds: float) -> np.ndarray:
+    return np.full((round(seconds * FPS), 3), np.nan)
+
+
+def ball_table(pts3: np.ndarray, cam: Camera | None = None) -> pd.DataFrame:
+    """ball.parquet-like table for a 3-D trajectory (NaN rows = not visible)."""
+    cam = cam or camera()
+    n = len(pts3)
+    vis = np.isfinite(pts3).all(axis=1)
+    px = np.full((n, 2), np.nan)
+    if vis.any():
+        px[vis] = cam.project(pts3[vis])
+    vx = np.full(n, np.nan)
+    vy = np.full(n, np.nan)
+    for a, b in _runs(vis):
+        if b - a >= 2:
+            vx[a:b] = np.gradient(px[a:b, 0]) * FPS
+            vy[a:b] = np.gradient(px[a:b, 1]) * FPS
+        else:
+            vx[a:b] = vy[a:b] = 0.0
+    return pd.DataFrame(
+        {
+            "frame": np.arange(n, dtype=np.int64),
+            "visible": vis,
+            "x_px": px[:, 0],
+            "y_px": px[:, 1],
+            "vx": vx,
+            "vy": vy,
+            "is_bounce": np.zeros(n, dtype=bool),
+            "court_x": np.full(n, np.nan),
+            "court_y": np.full(n, np.nan),
+            "conf": np.where(vis, 0.9, np.nan),
+            "outlier": np.zeros(n, dtype=bool),
+            "interpolated": np.zeros(n, dtype=bool),
+        }
+    )
+
+
+def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    padded = np.concatenate([[False], mask, [False]]).astype(np.int8)
+    d = np.diff(padded)
+    return list(zip(np.flatnonzero(d == 1).tolist(), np.flatnonzero(d == -1).tolist(), strict=True))
+
+
+def players_table(positions: dict[str, tuple[float, float]], n: int) -> pd.DataFrame:
+    """Static players: frame, player_id, team, cx, cy for `n` frames."""
+    rows = [(f, pid, pid[0], x, y) for f in range(n) for pid, (x, y) in positions.items()]
+    return pd.DataFrame(rows, columns=["frame", "player_id", "team", "cx", "cy"])
+
+
+STANDARD_PLAYERS = {"A1": (2.5, 3.0), "A2": (6.0, 5.0), "B1": (2.5, 13.0), "B2": (6.0, 12.0)}

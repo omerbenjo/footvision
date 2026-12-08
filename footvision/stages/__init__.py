@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from footvision.pipeline.dag import Stage
 from footvision.stages.ball import BallStage
+from footvision.stages.bounces import BouncesStage
+from footvision.stages.candidates import CandidatesStage
 from footvision.stages.court import CourtStage
 from footvision.stages.insights import InsightsStage
 from footvision.stages.motion import MotionStage
@@ -22,8 +24,10 @@ def all_stages() -> list[Stage]:
         MotionStage(),
         BallStage(),
         PlayersStage(),
-        PoseStage(),
+        BouncesStage(),
         RallyStage(),
+        CandidatesStage(),
+        PoseStage(),
         TouchesStage(),
         StatsStage(),
         InsightsStage(),

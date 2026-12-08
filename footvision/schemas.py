@@ -84,10 +84,14 @@ class RallyState(StrEnum):
 
 
 class BodyPart(StrEnum):
+    """Spec body-part table (COCO keypoint groups). THIGH is in the spec's table but not in
+    its 4-class metric; it is kept as its own class (ADR-0025)."""
+
     FOOT = "foot"
     CHEST = "chest"
     HEAD = "head"
     SHOULDER = "shoulder"
+    THIGH = "thigh"
 
 
 class TouchType(StrEnum):
@@ -107,9 +111,17 @@ class Touch(_Model):
     player: str = Field(pattern=r"^[AB][12]$")
     type: TouchType
     body_part: BodyPart
-    court_xy: tuple[float, float] | None = None
+    court_xy: tuple[float, float] | None = None  # the touching player's feet (metres)
     ball_landing_xy: tuple[float, float] | None = None
-    confidence: float | None = None
+    confidence: float | None = None  # attribution probability of `player`
+    # Additive (ADR-0025)
+    touch_id: str | None = None  # stable id "<rally>-<index>" for PATCH /touches/{id}
+    body_part_low_confidence: bool = False  # two groups within body_part_margin
+    shark: bool = False  # shark attack: ankle above head, <= shark_max_net_dist_m from net
+    crosses_net: bool = False
+    kind: str | None = None  # turn | speed | occluded (how the candidate was found)
+    landing_source: str | None = None  # bounce | receiver (next contact position)
+    probs: dict[str, float] = Field(default_factory=dict)  # attribution over the 4 slots
 
 
 class Rally(_Model):
@@ -120,6 +132,11 @@ class Rally(_Model):
     winner_team: str | None = Field(default=None, pattern=r"^[AB]$")
     end_reason: str | None = None
     touches: list[Touch] = Field(default_factory=list)
+    # Additive (ADR-0025)
+    landing_xy: tuple[float, float] | None = None
+    landing_line_dist_m: float | None = None
+    uncertain: bool = False  # landing within stats.line_uncertain_m of a line
+    fault: str | None = None  # double_touch | too_many_touches (rule violation kept)
 
 
 class MatchEvents(_Model):
@@ -129,3 +146,5 @@ class MatchEvents(_Model):
     pipeline_version: str
     fps: float
     rallies: list[Rally]
+    court_size_m: float | None = None
+    low_reliability: bool = False  # video below min fps / height (spec user flow step 1)

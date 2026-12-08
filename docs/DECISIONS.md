@@ -240,3 +240,62 @@ median shift above `motion_max_shift_px` marks the frame "moved" and stores the
 image→reference transform. `CourtMapper` then maps with `H · A` from that frame on. The first
 moved frame is reported as `needs_recalibration_from` (spec: ask the user to re-calibrate from
 there) and is surfaced by the API status.
+
+## ADR-0024 — Bounces and the spec rally FSM (replaces the upstream port, ADR-0010)
+* **DAG:** `ball` (positions) → `players` → `bounces` (the complete spec `ball.parquet`, with
+  `is_bounce`, `court_x`, `court_y`) → `rally`. Bounces need player feet, so they run after
+  players.
+* **Ball height:** at landing or at rest the ball's centre is `ball.radius_m` (0.11 m) above
+  the sand. Mapping that pixel through the ground H would put a far-side landing about 0.7 m
+  too deep. `CourtMapper.at_height(z)` maps the plane z = radius exactly, using the camera pose
+  from calibration.
+* **Speeds in m/s:** a pixel speed threshold that works for the near side misses far-side
+  serves (the ball is small and moves toward the camera). So image speed is divided by the
+  local pixel scale (`px_per_metre` at the ball's ground point). The thresholds are therefore
+  `bounce_min_down_speed_mps`, `still_max_speed_mps` and `serve_kick_min_speed_mps`. This only
+  means "m/s" near the sand, which is exactly where they are applied (rest, kick, landing).
+* **Air contacts are not bounces:** a ball dropping onto a chest and rising has the image
+  signature of a landing. A bounce is therefore rejected when the ball pixel is on a player's
+  bbox (`bounce_bbox_margin`), or when the mapped landing is more than `bounce_max_out_m`
+  outside the court, in addition to the spec's "not near a player's feet".
+* **FSM:** exactly the spec's 4 states. SERVE_READY = ball still for `serve_still_s` within
+  `serve_zone_m` of a baseline. Kick = speed ≥ `serve_kick_min_speed_mps`. Back to IDLE after
+  `serve_timeout_s`, or when the ball moves for `serve_still_s` without a kick (picked up).
+  IN_PLAY ends on a bounce (`ball_in` / `ball_out`), on `lost` (`dead_after_lost_s`), or when
+  the ball comes to rest: `net` if within `net_stop_dist_m` of the net, otherwise in/out at the
+  rest point (the bounce was missed). DEAD → IDLE after `dead_hold_s`.
+* **Optional fallback start** on sustained flight (`fallback_min_flight_s`, default 0 = off).
+  Between points players kick the ball back to the server, and those passes must not become
+  rallies. The spec relies on SERVE_READY for exactly this reason.
+* **Known limits:** a ball caught high in the net is not "on the ground", so it is classified
+  only once it rests at the foot of the net. A pass to the server that starts from a ball
+  resting behind a baseline looks like a serve. The touches stage still records it, and the
+  eval rally IoU measures how often this happens.
+
+## ADR-0025 — Touch layer details
+* **Attribution distance** is in body heights: d = keypoint distance / bbox height, and
+  `attribution_eps` = 0.05. The spec's raw-pixel formula would favour far players, whose pixel
+  distances are smaller. The spec already normalises by bbox height for the candidate test.
+* **Net crossing** comes from the sides of consecutive contacts: players' feet in court metres,
+  and the landing point for the last touch. The spec's image test against the net-top line
+  cannot tell sides apart with a camera above net height, because far-court ground also
+  projects below the net-top line.
+* **Viterbi:** state = (player, touches on this side). Hard rules: serving team, serve must
+  cross, ≤ `max_touches_per_side`, no consecutive touch by one player. If the unconstrained
+  argmax breaks a rule (double touch / too many touches) with posterior
+  P_free / (P_free + P_legal) ≥ `violation_min_prob` (0.9), it is kept and closes the rally as
+  a fault. Later touches are dropped, and the opponent of the faulting team wins.
+* **Body part:** the spec's keypoint table, including the thigh row. `BodyPart.THIGH` is a
+  fifth class. The spec's 4-class metric counts thigh as wrong unless annotated so.
+* **Types:** serve; then attack if the touch crosses the net (or is the third on a side);
+  reception = first on a side right after the serve; defense = first on a side after that;
+  set = second on a side.
+* **Landing points** for serves and attacks: the bounce for the last touch. Otherwise the
+  receiving player's feet at the next contact (`landing_source: receiver`), which is where the
+  ball arrived.
+* **Pose missing** (small bbox, pose not run): the candidate test falls back to "ball inside
+  the bbox", attribution falls back to bbox distance, and the body part is flagged low
+  confidence.
+* Additive fields: `Touch.touch_id/kind/probs/crosses_net/shark/body_part_low_confidence/
+  landing_source`, `Rally.landing_xy/landing_line_dist_m/uncertain/fault`,
+  `MatchEvents.court_size_m/low_reliability`.

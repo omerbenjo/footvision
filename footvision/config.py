@@ -46,10 +46,19 @@ class BallConfig(_Section):
     heatmap_threshold: float = Field(gt=0.0, lt=1.0)
     max_residual_px: float = Field(gt=0.0)
     max_gap_frames: int = Field(ge=0)
-    # Additive (ADR-0020): bounce = downward image speed (px/s @1080p) that stops or flips at
-    # once, at least `bounce_min_player_dist_m` from every player's feet.
-    bounce_min_down_speed_px_s: float = Field(default=250.0, gt=0.0)
+    # Additive (ADR-0020): bounce = downward speed (m/s, image speed over the local pixel
+    # scale) that stops or flips at once, at least `bounce_min_player_dist_m` from every
+    # player's feet.
+    bounce_min_down_speed_mps: float = Field(default=2.0, gt=0.0)
     bounce_min_player_dist_m: float = Field(default=1.0, ge=0.0)
+    radius_m: float = Field(default=0.11, gt=0.0)  # ball centre height when on the sand
+    bounce_k_frames: int = Field(default=3, ge=1)  # velocity window before/after
+    # A "landing" mapped further than this outside the court is an air contact (ADR-0024).
+    bounce_max_out_m: float = Field(default=3.0, ge=0.0)
+    # Ball pixel within this many bbox heights of a player's box = a touch, not a bounce.
+    bounce_bbox_margin: float = Field(default=0.1, ge=0.0)
+    bounce_max_after_ratio: float = Field(default=0.25, ge=0.0, lt=1.0)  # "flips at once"
+    bounce_nms_s: float = Field(default=0.3, gt=0.0)
 
 
 class PlayersConfig(_Section):
@@ -88,10 +97,15 @@ class RallyConfig(_Section):
     dead_after_lost_s: float = Field(gt=0.0)
     # Additive (ADR-0020): values from the spec's FSM diagram / text, made explicit.
     dead_hold_s: float = Field(default=3.0, ge=0.0)  # DEAD -> IDLE "after 3 s"
-    still_max_speed_px_s: float = Field(default=60.0, gt=0.0)  # "ball still" (@1080p)
-    serve_kick_min_speed_px_s: float = Field(default=500.0, gt=0.0)  # "speed spike" (@1080p)
+    still_max_speed_mps: float = Field(default=0.5, gt=0.0)  # "ball still"
+    serve_kick_min_speed_mps: float = Field(default=4.0, gt=0.0)  # "speed spike"
     serve_zone_m: float = Field(default=2.5, gt=0.0)  # ball rests within this of a baseline
     net_stop_dist_m: float = Field(default=1.0, gt=0.0)  # "ball stopped near the net"
+    # Start a rally on sustained flight when no SERVE_READY was seen (ball hidden by the
+    # server). 0 disables: between points players kick the ball back to the server, and
+    # those passes must not become rallies (ADR-0024).
+    fallback_min_flight_s: float = Field(default=0.0, ge=0.0)
+    team_side_window_s: float = Field(default=0.5, gt=0.0)  # players looked at for sides
 
 
 class TouchesConfig(_Section):
@@ -105,8 +119,16 @@ class TouchesConfig(_Section):
     occlusion_max_gap_frames: int = Field(default=12, ge=1)  # touch hidden by a body
     body_part_margin: float = Field(default=0.15, ge=0.0, lt=1.0)  # "less than 15% apart"
     shark_max_net_dist_m: float = Field(default=2.0, gt=0.0)
-    violation_min_prob: float = Field(default=0.5, gt=0.0, le=1.0)
-    attribution_eps_px: float = Field(default=5.0, gt=0.0)
+    # A rule-violating attribution (double touch) is kept only if its posterior beats the
+    # best legal sequence with at least this probability; it then ends the rally as a fault.
+    violation_min_prob: float = Field(default=0.9, gt=0.0, le=1.0)
+    # s_p = sum c / (d + eps) with d in body heights (bbox height), see ADR-0025.
+    attribution_eps: float = Field(default=0.05, gt=0.0)
+    min_ball_speed_px_s: float = Field(default=120.0, ge=0.0)  # @1080p, ignore a still ball
+    candidate_bbox_margin: float = Field(default=0.5, ge=0.0)  # pre-pose proximity (x bbox h)
+    keypoint_min_conf: float = Field(default=0.3, ge=0.0, le=1.0)
+    foot_extension: float = Field(default=0.15, ge=0.0)  # ankle extended along the shank
+    body_part_frames: int = Field(default=2, ge=0)  # nearest pose within +-N frames
 
     @model_validator(mode="after")
     def _check_ratio_range(self) -> TouchesConfig:
