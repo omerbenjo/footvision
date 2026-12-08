@@ -146,6 +146,13 @@ class TrainingConfig(_Section):
     hard_min_score: float = Field(default=0.25, ge=0.0, le=1.0)  # share of hard frames
     hard_max_clips: int = Field(default=20, ge=1)
     min_visible_frames: int = Field(default=10, ge=0)  # skip clips with fewer labelled balls
+    # third-party COCO exports (train inspect-coco / eval coco-ball)
+    coco_thumb_px: int = Field(default=48, ge=8)  # thumbnail side for pixel comparisons
+    coco_copy_box_tol_px: float = Field(default=1.5, ge=0.0)  # augmented copies: box rounding
+    coco_copy_min_corr: float = Field(default=0.93, ge=0.0, le=1.0)  # exposure/grayscale copies
+    coco_twin_min_corr: float = Field(default=0.995, ge=0.0, le=1.0)  # near-identical frames
+    coco_twin_box_tol_px: float = Field(default=3.0, ge=0.0)
+    coco_seq_min_corr: float = Field(default=0.95, ge=0.0, le=1.0)  # frame n -> n+1, same shot
 
 
 class StatsConfig(_Section):

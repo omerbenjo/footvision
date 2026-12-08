@@ -1,13 +1,18 @@
-"""Inspect a Roboflow COCO export before using it (classes, sources, sequences, leakage).
+"""Inspect a Roboflow COCO export before using it (classes, originals, sequences, leakage).
 
 Roboflow layout: `<dir>/{train,valid,test}/_annotations.coco.json` + images. File names look
-like `<original-stem>_jpg.rf.<hash>.jpg`; augmented copies share the original stem.
+like `<original-stem>_jpg.rf.<hash>.jpg`. File names alone are not enough:
 
-Answers what decides how a third-party dataset can be used:
-* boxes and images per class, box sizes in pixels (balls are tiny);
-* how many source videos / frames, and runs of consecutive frames (TrackNet trains on
-  sequences of `seq_len` frames, single images are no use to it);
-* augmentation duplicates and the same source frame in several splits (leakage).
+* augmented copies share the stem but get their own image (exposure, grayscale) and boxes
+  that differ by rounding, so copies are grouped by stem + boxes within a tolerance + thumbnail
+  correlation;
+* different videos are often exported as `frame0001...`, so the same stem can be several
+  unrelated originals.
+
+The summary answers what decides how a third-party dataset can be used: boxes per class and
+their size, how many distinct originals there are, runs of consecutive frames (TrackNet trains
+on sequences, single images are no use to it), and held-out originals that have a
+near-identical twin in train (inflates reported validation scores).
 """
 
 from __future__ import annotations
@@ -15,14 +20,34 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
+from numpy.typing import NDArray
+
+from footvision.config import TrainingConfig
 
 ANNOTATIONS = "_annotations.coco.json"
 RF_SUFFIX = re.compile(r"_(jpg|jpeg|png)\.rf\.[0-9a-f]+$", re.IGNORECASE)
 FRAME_NO = re.compile(r"^(.*?)[_\-. ]*(\d+)$")
+TRAIN = "train"
+
+Box = tuple[float, float, float, float]  # x, y, w, h in image pixels
+FloatArray = NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class CocoImage:
+    split: str
+    path: Path
+    stem: str
+    width: int
+    height: int
+    boxes: tuple[Box, ...]
+    classes: tuple[str, ...]
 
 
 def original_stem(file_name: str) -> str:
@@ -31,7 +56,7 @@ def original_stem(file_name: str) -> str:
 
 def source_and_frame(stem: str) -> tuple[str, int | None]:
     m = FRAME_NO.match(stem)
-    return (m.group(1) or stem, int(m.group(2))) if m else (stem, None)
+    return (m.group(1), int(m.group(2))) if m else (stem, None)
 
 
 def runs(frames: list[int]) -> list[int]:
@@ -55,72 +80,190 @@ def _pct(values: list[float]) -> dict[str, float] | None:
     return {k: round(float(np.percentile(a, q)), 1) for k, q in quantiles}
 
 
-def inspect(root: Path, seq_len: int = 8) -> dict[str, Any]:
+def load_export(root: Path) -> list[CocoImage]:
     splits = sorted(p.parent for p in root.glob(f"*/{ANNOTATIONS}"))
     if (root / ANNOTATIONS).is_file():
         splits.append(root)
     if not splits:
         raise FileNotFoundError(f"no {ANNOTATIONS} under {root} (export as COCO JSON)")
-    per_class: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"boxes": 0, "images": set(), "size_px": []}
-    )
-    split_info: dict[str, Any] = {}
-    stems_by_split: dict[str, set[str]] = {}
-    frames_by_source: dict[str, set[int]] = defaultdict(set)
-    copies: Counter[str] = Counter()
-    unlabeled = 0
+    out: list[CocoImage] = []
     for split in splits:
         data = json.loads((split / ANNOTATIONS).read_text(encoding="utf-8"))
         cats = {c["id"]: c["name"] for c in data["categories"]}
-        images = {im["id"]: im for im in data["images"]}
-        labeled: set[int] = set()
+        anns: dict[int, list[tuple[Box, str]]] = defaultdict(list)
         for a in data["annotations"]:
-            c = per_class[cats[a["category_id"]]]
+            x, y, w, h = (float(v) for v in a["bbox"])
+            anns[a["image_id"]].append(((x, y, w, h), cats[a["category_id"]]))
+        for im in data["images"]:
+            pairs = sorted(anns[im["id"]])
+            out.append(
+                CocoImage(
+                    split=split.name,
+                    path=split / im["file_name"],
+                    stem=original_stem(im["file_name"]),
+                    width=int(im["width"]),
+                    height=int(im["height"]),
+                    boxes=tuple(b for b, _ in pairs),
+                    classes=tuple(c for _, c in pairs),
+                )
+            )
+    return out
+
+
+def thumbnail(path: Path, size: int) -> FloatArray:
+    """Grayscale thumbnail, zero mean and unit variance: copies differ only in exposure."""
+    gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    if gray is None:
+        raise FileNotFoundError(path)
+    v = cv2.resize(gray, (size, size), interpolation=cv2.INTER_AREA).astype(np.float64).ravel()
+    return np.asarray((v - v.mean()) / (v.std() + 1e-6), dtype=np.float64)
+
+
+def correlation(a: FloatArray, b: FloatArray) -> float:
+    return float(a @ b) / len(a)
+
+
+def boxes_match(a: tuple[Box, ...], b: tuple[Box, ...], tol_px: float) -> bool:
+    return len(a) == len(b) and all(
+        max(abs(p - q) for p, q in zip(x, y, strict=True)) <= tol_px
+        for x, y in zip(a, b, strict=True)
+    )
+
+
+class _Union:
+    def __init__(self, n: int) -> None:
+        self.parent = list(range(n))
+
+    def find(self, x: int) -> int:
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def join(self, a: int, b: int) -> None:
+        self.parent[self.find(a)] = self.find(b)
+
+
+def group_copies(
+    images: list[CocoImage], thumbs: list[FloatArray], cfg: TrainingConfig
+) -> list[list[int]]:
+    """Indices of each original's copies (same stem, matching boxes, correlated pixels)."""
+    u = _Union(len(images))
+    by_stem: dict[str, list[int]] = defaultdict(list)
+    for i, im in enumerate(images):
+        by_stem[im.stem].append(i)
+    for idx in by_stem.values():
+        for k, a in enumerate(idx):
+            for b in idx[k + 1 :]:
+                if (
+                    boxes_match(images[a].boxes, images[b].boxes, cfg.coco_copy_box_tol_px)
+                    and correlation(thumbs[a], thumbs[b]) >= cfg.coco_copy_min_corr
+                ):
+                    u.join(a, b)
+    groups: dict[int, list[int]] = defaultdict(list)
+    for i in range(len(images)):
+        groups[u.find(i)].append(i)
+    return sorted(groups.values())
+
+
+def train_twins(
+    images: list[CocoImage], reps: list[int], thumbs: list[FloatArray], cfg: TrainingConfig
+) -> dict[str, int]:
+    """Held-out originals with a near-identical train original (neighbouring video frames)."""
+    train = [i for i in reps if images[i].split == TRAIN]
+    if not train:
+        return {}
+    mat = np.stack([thumbs[i] for i in train])
+    out: Counter[str] = Counter()
+    for i in reps:
+        if images[i].split == TRAIN:
+            continue
+        corr = mat @ thumbs[i] / len(thumbs[i])
+        if any(
+            corr[k] >= cfg.coco_twin_min_corr
+            and boxes_match(images[i].boxes, images[j].boxes, cfg.coco_twin_box_tol_px)
+            for k, j in enumerate(train)
+        ):
+            out[images[i].split] += 1
+    return dict(out)
+
+
+def sequence_chains(
+    images: list[CocoImage], reps: list[int], thumbs: list[FloatArray], cfg: TrainingConfig
+) -> list[int]:
+    """Lengths of chains of originals with consecutive frame numbers that also look alike.
+
+    Name collisions (several videos as `frame0001...`) would fake runs, so a step from frame n
+    to n+1 counts only when the two thumbnails correlate above `coco_seq_min_corr`.
+    """
+    by_key: dict[tuple[str, int], list[int]] = defaultdict(list)
+    for i in reps:
+        src, frame = source_and_frame(images[i].stem)
+        if frame is not None:
+            by_key[(src, frame)].append(i)
+    longest: dict[int, int] = {}
+    has_next: set[int] = set()
+    for (src, frame), idx in sorted(by_key.items(), key=lambda kv: kv[0][1]):
+        prev = by_key.get((src, frame - 1), [])
+        for i in idx:
+            links = [p for p in prev if correlation(thumbs[p], thumbs[i]) >= cfg.coco_seq_min_corr]
+            longest[i] = 1 + max((longest[p] for p in links), default=0)
+            has_next.update(links)
+    return [n for i, n in longest.items() if i not in has_next]
+
+
+def inspect(root: Path, cfg: TrainingConfig, seq_len: int = 8) -> dict[str, Any]:
+    images = load_export(root)
+    thumbs = [thumbnail(im.path, cfg.coco_thumb_px) for im in images]
+    groups = group_copies(images, thumbs, cfg)
+    reps = [g[0] for g in groups]
+
+    per_class: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"boxes": 0, "originals": 0, "size_px": []}
+    )
+    for i in reps:
+        im = images[i]
+        for box, name in zip(im.boxes, im.classes, strict=True):
+            c = per_class[name]
             c["boxes"] += 1
-            c["images"].add((split.name, a["image_id"]))
-            w, h = a["bbox"][2], a["bbox"][3]
-            c["size_px"].append(float(np.sqrt(max(w, 0) * max(h, 0))))
-            labeled.add(a["image_id"])
-        unlabeled += len(set(images) - labeled)
-        stems: set[str] = set()
-        for im in images.values():
-            stem = original_stem(im["file_name"])
-            stems.add(stem)
-            copies[stem] += 1
-            src, frame = source_and_frame(stem)
-            if frame is not None:
-                frames_by_source[src].add(frame)
-        stems_by_split[split.name] = stems
-        sizes = Counter((im["width"], im["height"]) for im in images.values())
-        split_info[split.name] = {
-            "images": len(images),
-            "boxes": len(data["annotations"]),
-            "image_sizes": {f"{w}x{h}": n for (w, h), n in sizes.most_common(5)},
+            c["size_px"].append(float(np.sqrt(max(box[2], 0.0) * max(box[3], 0.0))))
+        for name in set(im.classes):
+            per_class[name]["originals"] += 1
+
+    splits: dict[str, dict[str, Any]] = {}
+    for split in sorted({im.split for im in images}):
+        members = [i for i, im in enumerate(images) if im.split == split]
+        originals = [i for i in reps if images[i].split == split]
+        sizes = Counter(f"{images[i].width}x{images[i].height}" for i in members)
+        splits[split] = {
+            "images": len(members),
+            "originals": len(originals),
+            "originals_without_boxes": sum(not images[i].boxes for i in originals),
+            "boxes_in_originals": sum(len(images[i].boxes) for i in originals),
+            "image_sizes": dict(sizes.most_common(5)),
         }
-    names = list(stems_by_split)
-    leaked = {
-        f"{a}/{b}": len(stems_by_split[a] & stems_by_split[b])
-        for i, a in enumerate(names)
-        for b in names[i + 1 :]
-        if stems_by_split[a] & stems_by_split[b]
-    }
-    run_lengths = [r for fr in frames_by_source.values() for r in runs(list(fr))]
-    per_source = Counter({s: len(f) for s, f in frames_by_source.items()})
+    stems = Counter(images[i].stem for i in reps)
+    chains = sequence_chains(images, reps, thumbs, cfg)
+    split_sets = Counter(tuple(sorted({images[i].split for i in g})) for g in groups)
     return {
-        "splits": split_info,
+        "splits": splits,
         "classes": {
-            k: {"boxes": v["boxes"], "images": len(v["images"]), "size_px": _pct(v["size_px"])}
+            k: {"boxes": v["boxes"], "originals": v["originals"], "size_px": _pct(v["size_px"])}
             for k, v in sorted(per_class.items())
         },
-        "unlabeled_images": unlabeled,
-        "unique_source_frames": len(copies),
-        "augmented_copies": sum(n - 1 for n in copies.values()),
-        "sources": len(frames_by_source),
-        "frames_per_source": dict(per_source.most_common(20)),
+        "images": len(images),
+        "originals": len(groups),
+        "augmented_copies": len(images) - len(groups),
+        "copies_per_original": dict(sorted(Counter(len(g) for g in groups).items())),
+        "originals_in_several_splits": sum(n for k, n in split_sets.items() if len(k) > 1),
+        "stems_shared_by_several_originals": sum(n > 1 for n in stems.values()),
+        "name_patterns": dict(
+            Counter(re.sub(r"\d+", "#", images[i].stem) for i in reps).most_common(10)
+        ),
         "sequences": {
-            "longest_run": max(run_lengths, default=0),
-            f"runs_ge_{seq_len}": sum(r >= seq_len for r in run_lengths),
-            f"frames_in_runs_ge_{seq_len}": sum(r for r in run_lengths if r >= seq_len),
+            "longest_run": max(chains, default=0),
+            f"runs_ge_{seq_len}": sum(n >= seq_len for n in chains),
+            f"frames_in_runs_ge_{seq_len}": sum(n for n in chains if n >= seq_len),
         },
-        "leakage_between_splits": leaked,
+        "held_out_with_train_twin": train_twins(images, reps, thumbs, cfg),
     }

@@ -85,6 +85,12 @@ training:
   hard_min_score: 0.25
   hard_max_clips: 20
   min_visible_frames: 10
+  coco_thumb_px: 48           # third-party COCO exports: thumbnail side for comparisons
+  coco_copy_box_tol_px: 1.5   # augmented copies: boxes equal up to rounding
+  coco_copy_min_corr: 0.93    # ... and thumbnails correlate (exposure / grayscale copies)
+  coco_twin_min_corr: 0.995   # held-out frame with a near-identical train frame
+  coco_twin_box_tol_px: 3.0
+  coco_seq_min_corr: 0.95     # frame n -> n+1 counts as a sequence step only within one shot
 stats:
   line_uncertain_m: 0.30
   heatmap_cell_m: 0.5

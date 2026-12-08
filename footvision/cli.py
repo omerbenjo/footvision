@@ -382,6 +382,46 @@ def eval_players_cmd(
     _print_eval(eval_players(manifest, pipeline_version(_config(config, None)), results_dir))
 
 
+@eval_app.command("coco-ball")
+def eval_coco_ball_cmd(
+    dir: Annotated[
+        Path, typer.Option("--dir", exists=True, file_okay=False, help="Roboflow COCO export.")
+    ],
+    splits: Annotated[str, typer.Option(help="Comma-separated splits; empty = all.")] = "",
+    model_size: Annotated[str, typer.Option(help="RF-DETR COCO checkpoint size.")] = "medium",
+    device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
+    batch: Annotated[int, typer.Option(min=1)] = 8,
+    aspect: Annotated[float, typer.Option(help="Original frame aspect (un-stretch).")] = 16 / 9,
+    out: Annotated[Path | None, typer.Option(help="Results JSON.")] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Zero-shot ball baseline: RF-DETR `sports ball` per frame on a COCO export's originals."""
+    from footvision.evaluation.coco_ball import detect_frames, summarise
+    from footvision.paths import weights_dir
+    from footvision.players.detect import RFDETRDetector
+    from footvision.stages.ball import pick_device
+    from footvision.training.coco_inspect import group_copies, load_export, thumbnail
+    from footvision.weights import RFDETR_SOURCES, verified_path
+
+    cfg = _config(config, None).training
+    images = load_export(dir)
+    groups = group_copies(images, [thumbnail(im.path, cfg.coco_thumb_px) for im in images], cfg)
+    wanted = {s for s in splits.split(",") if s}
+    originals = [images[g[0]] for g in groups if not wanted or images[g[0]].split in wanted]
+    weights = verified_path(weights_dir() / RFDETR_SOURCES[model_size].filename)
+    detector = RFDETRDetector(
+        model_size, weights, str(pick_device(device)), threshold=0.01, class_name="sports ball"
+    )
+    results = detect_frames(originals, detector, aspect, batch)
+    summary = {"dataset": str(dir), "model": f"rf-detr-{model_size} (COCO sports ball)",
+               "originals": len(originals), **summarise(results)}  # fmt: skip
+    text = json.dumps(summary, indent=2)
+    path = out or Path("eval/results") / f"coco_ball_{dir.name}_rfdetr-{model_size}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + "\n", encoding="utf-8")
+    typer.echo(text)
+
+
 # ----------------------------------------------------------------------------- train
 ManifestDefault = Path("eval/manifest.yaml")
 
@@ -418,11 +458,12 @@ def train_inspect_coco(
     ],
     seq_len: Annotated[int, typer.Option(min=2, help="TrackNet sequence length.")] = 8,
     out: Annotated[Path | None, typer.Option(help="Also write the summary JSON here.")] = None,
+    config: ConfigOpt = None,
 ) -> None:
-    """Summarise a third-party COCO export: classes, box sizes, sources, sequences, leakage."""
+    """Summarise a third-party COCO export: classes, originals, sequences, leakage."""
     from footvision.training.coco_inspect import inspect
 
-    summary = inspect(dir, seq_len)
+    summary = inspect(dir, _config(config, None).training, seq_len)
     text = json.dumps(summary, indent=2, ensure_ascii=False)
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)

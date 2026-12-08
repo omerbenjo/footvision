@@ -47,16 +47,18 @@ RFDETR_CLASSES = {
 }
 
 
-def coco_person_id() -> int:
+def coco_class_id(name: str = "person") -> int:
     from rfdetr.assets.coco_classes import COCO_CLASSES
 
-    return next(int(k) for k, v in COCO_CLASSES.items() if v == "person")
+    return next(int(k) for k, v in COCO_CLASSES.items() if v == name)
 
 
 class RFDETRDetector:
-    """RF-DETR COCO checkpoint, `person` class only, loaded from sha256-verified weights."""
+    """RF-DETR COCO checkpoint, one class (`person` by default), sha256-verified weights."""
 
-    def __init__(self, size: str, weights: Path, device: str, threshold: float) -> None:
+    def __init__(
+        self, size: str, weights: Path, device: str, threshold: float, class_name: str = "person"
+    ) -> None:
         try:
             import rfdetr
         except ImportError as exc:  # pragma: no cover - depends on the installed extras
@@ -64,7 +66,7 @@ class RFDETRDetector:
         cls: Any = getattr(rfdetr, RFDETR_CLASSES[size])
         self.model = cls(pretrain_weights=str(weights), device=device)
         self.threshold = threshold
-        self.person = coco_person_id()
+        self.class_id = coco_class_id(class_name)
 
     def __call__(self, images: Sequence[Image]) -> list[tuple[FloatArray, FloatArray]]:
         if not images:
@@ -75,7 +77,7 @@ class RFDETRDetector:
             preds = [preds]
         out: list[tuple[FloatArray, FloatArray]] = []
         for det in preds:
-            keep = np.asarray(det.class_id) == self.person
+            keep = np.asarray(det.class_id) == self.class_id
             xyxy = np.asarray(det.xyxy, dtype=np.float64)[keep].reshape(-1, 4)
             conf = np.asarray(det.confidence, dtype=np.float64)[keep].reshape(-1)
             out.append((xyxy, conf))

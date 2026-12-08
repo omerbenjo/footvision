@@ -410,3 +410,52 @@ there) and is surfaced by the API status.
   offline.
 * **Notification:** an optional webhook (`NOTIFY_WEBHOOK_URL`) receives
   `{match_id, status}` when a job ends.
+
+## ADR-0029 — Third-party Roboflow datasets
+
+**Context:** the user found public Roboflow Universe datasets of footvolley broadcasts. The
+first is `henrique-gomide-phd/footvolley-ball-detector`, v3, MIT, ball boxes only. Its
+published model is YOLOv8s (Ultralytics, AGPL), which we do not use. The data can be used.
+
+**Decision:**
+* **Format:** exports are read as COCO JSON. They are stored under `data/roboflow/<name>/`,
+  which is gitignored with the rest of `data/`.
+* **Inspection first:** `footvision train inspect-coco` runs before an export is used.
+  * File names don't identify originals. Augmented copies share a stem, and several videos
+    are exported as `frame0001...`. So copies are grouped by stem, boxes within
+    `coco_copy_box_tol_px`, and thumbnail correlation of at least `coco_copy_min_corr`.
+  * Consecutive-frame chains also require correlated thumbnails.
+  * Held-out frames with a near-identical train frame are counted, since they inflate the
+    published validation scores.
+* **Baseline:** `footvision eval coco-ball` scores one image per original. It uses our ball
+  counts (10 px at 1080p) after un-stretching frames to 16:9. A looser variant, "predicted
+  centre inside the box", is reported alongside.
+* **Attribution:** an MIT dataset keeps its copyright notice (the export's README) next to
+  any derived data or weights.
+
+**Findings for footvolley-ball-detector v3:**
+* **Images:** 2,384 images from 1,001 originals: 692 train, 193 valid, 116 test. Each
+  train image has 3 exposure copies.
+* **Ball labels:** 873 boxes on 860 originals, plus 141 frames with no ball. Median size
+  is about 21 px in the 640×640 stretched frame, roughly 2.5% of the frame width.
+* **Source:** all frames are TV broadcasts (Brazilian leagues, elevated side view, zooms,
+  overlays). None is from the product angle behind the baseline. Two of the source videos
+  are YouTube uploads, so the uploader's MIT licence may not cover the footage itself.
+* **Sequences:** 20 chains of at least 8 consecutive frames, 331 frames in total. That is
+  far from the spec's TrackNet set of about 5,000 frames, so the data mainly suits a
+  per-frame detector.
+* **Leakage:** 33 held-out originals (16 test, 17 valid) have a near-identical train frame.
+
+**Zero-shot baseline:** RF-DETR medium, COCO `sports ball`, top detection per frame, all
+1,001 originals.
+* **All originals:** best F1 is 0.56 at confidence 0.1 (P 0.52, R 0.59). On the test split
+  alone F1 is 0.68.
+* **Wrong-object picks:** at 0.05, 429 frames pick the wrong object against 378 correct
+  ones. The detector knows a ball, but not the footvolley ball in broadcast clutter.
+* **Next step:** fine-tune on the train originals, then re-measure on test with the same
+  command. Spec target: F1 ≥ 0.85.
+
+**Consequence:**
+* These broadcast datasets can add variety to detector training. They do not replace the
+  test set filmed at the product angle (ADR on eval data).
+* Thresholds live under `training.coco_*` in `configs/pipeline.yaml`.
