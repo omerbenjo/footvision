@@ -1,0 +1,10 @@
+# Example court config: Frishman beach, Tel Aviv.
+# A court config overrides the `court` and `rules` sections of configs/pipeline.yaml.
+name: frishman
+location: Frishman Beach, Tel Aviv
+court:
+  size_m: 8.5            # each half is 8.5 x 8.5 m (full court 8.5 x 17 m)
+  net_height_m: 2.2
+rules:
+  max_touches_per_side: 3
+  no_consecutive_touch: true
