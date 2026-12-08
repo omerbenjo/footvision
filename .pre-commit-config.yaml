@@ -1,0 +1,31 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.10
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+        exclude: ^docs/SPEC\.pdf$
+      - id: trailing-whitespace
+        exclude: ^docs/SPEC\.(pdf|md)$
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: no-media-or-weights
+        name: block videos, weights and data files
+        entry: "media / weights / data must never be committed (see CLAUDE.md)"
+        language: fail
+        files: '(\.(mp4|mov|avi|pt|pth|onnx)$|^data/(?!README\.md$)|^weights/(?!README\.md$))'
+        exclude: ^tests/fixtures/

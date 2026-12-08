@@ -1,0 +1,103 @@
+[project]
+name = "footvision"
+version = "0.1.0"
+description = "Computer-vision analysis of 2v2 footvolley matches from a fixed baseline camera"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "torch>=2.6,<3",
+    "torchvision>=0.21,<1",
+    "opencv-python>=4.10,<5",
+    "numpy>=2.0,<3",
+    "pandas>=2.2,<3",
+    "pyarrow>=17",
+    "pydantic>=2.8,<3",
+    "pyyaml>=6.0,<7",
+    "typer>=0.12,<1",
+    "supervision>=0.25,<1",
+    "huggingface_hub>=0.24,<2",
+]
+
+[project.optional-dependencies]
+# Player detection (RF-DETR, Apache-2.0). Ultralytics YOLO is deliberately NOT used (AGPL-3.0).
+players = ["rfdetr>=1.2"]
+# Pose estimation (RTMPose via rtmlib, Apache-2.0).
+pose = ["rtmlib>=0.0.13"]
+# Backend API skeleton (FastAPI + Postgres + Redis + MinIO health checks, Alembic).
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic-settings>=2.4",
+    "sqlalchemy>=2.0.30",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+    "redis>=5.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+footvision = "footvision.cli:app"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pytest>=8",
+    "pre-commit>=3.8",
+    "pandas-stubs>=2.2",
+    "types-PyYAML>=6.0",
+    "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["footvision"]
+
+# Linux/Windows resolve torch from the PyTorch CPU index so CI and the lockfile stay light
+# (the default PyPI Linux wheel pulls ~3 GB of CUDA libraries). macOS wheels are CPU/MPS anyway.
+# GPU machines override this — see docs/DECISIONS.md (ADR-0011).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PTH", "C4"]
+
+[tool.ruff.lint.per-file-ignores]
+"footvision/api/migrations/versions/*.py" = ["E501"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["footvision"]
+exclude = ["^vendor/"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*", "supervision.*", "rfdetr.*", "rtmlib.*", "huggingface_hub.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "weights: needs downloaded model weights (skipped in CI / when weights are missing)",
+    "video: needs a real video under data/raw (skipped in CI)",
+]

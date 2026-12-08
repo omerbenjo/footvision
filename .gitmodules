@@ -1,0 +1,3 @@
+[submodule "vendor/beach_volley_vision"]
+	path = vendor/beach_volley_vision
+	url = https://github.com/ddecks/beach-volley-vision
