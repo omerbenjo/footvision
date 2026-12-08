@@ -9,7 +9,7 @@ images are un-stretched to `aspect` before detection and every coordinate is map
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -48,15 +48,11 @@ def reference_size(aspect: float) -> tuple[float, float]:
     return REF_HEIGHT * aspect, float(REF_HEIGHT)
 
 
-def detect_frames(
-    images: Sequence[CocoImage],
-    detect: Detect,
-    aspect: float = 16 / 9,
-    batch: int = 8,
-    ball_classes: Iterable[str] | None = None,
-) -> list[FrameResult]:
+def run_detector(
+    images: Sequence[CocoImage], detect: Detect, aspect: float = 16 / 9, batch: int = 8
+) -> Iterator[tuple[CocoImage, FloatArray, FloatArray]]:
+    """Detections per image as (xyxy, conf) in the reference frame, after un-stretching."""
     ref_w, ref_h = reference_size(aspect)
-    out: list[FrameResult] = []
     for start in range(0, len(images), batch):
         chunk = images[start : start + batch]
         frames: list[Image] = []
@@ -68,17 +64,32 @@ def detect_frames(
             wide = cv2.resize(bgr, (round(h * aspect), h), interpolation=cv2.INTER_LINEAR)
             frames.append(np.asarray(wide, dtype=np.uint8))
         for im, frame, (xyxy, conf) in zip(chunk, frames, detect(frames), strict=True):
-            sx, sy = ref_w / frame.shape[1], ref_h / frame.shape[0]
-            pred = None
-            if len(conf):
-                k = int(np.argmax(conf))
-                x1, y1, x2, y2 = (float(v) for v in xyxy[k])
-                pred = ((x1 + x2) / 2 * sx, (y1 + y2) / 2 * sy, float(conf[k]))
-            gx, gy = ref_w / im.width, ref_h / im.height
-            gt = tuple(
-                (x * gx, y * gy, w * gx, h * gy) for x, y, w, h in ball_boxes(im, ball_classes)
-            )
-            out.append(FrameResult(im.split, im.stem, gt, pred))
+            scale = np.array([ref_w / frame.shape[1], ref_h / frame.shape[0]] * 2)
+            yield im, np.asarray(xyxy, dtype=np.float64).reshape(-1, 4) * scale, conf
+
+
+def to_reference(im: CocoImage, boxes: Iterable[Box], aspect: float) -> tuple[Box, ...]:
+    ref_w, ref_h = reference_size(aspect)
+    gx, gy = ref_w / im.width, ref_h / im.height
+    return tuple((x * gx, y * gy, w * gx, h * gy) for x, y, w, h in boxes)
+
+
+def detect_frames(
+    images: Sequence[CocoImage],
+    detect: Detect,
+    aspect: float = 16 / 9,
+    batch: int = 8,
+    ball_classes: Iterable[str] | None = None,
+) -> list[FrameResult]:
+    out: list[FrameResult] = []
+    for im, xyxy, conf in run_detector(images, detect, aspect, batch):
+        pred = None
+        if len(conf):
+            k = int(np.argmax(conf))
+            x1, y1, x2, y2 = (float(v) for v in xyxy[k])
+            pred = ((x1 + x2) / 2, (y1 + y2) / 2, float(conf[k]))
+        gt = to_reference(im, ball_boxes(im, ball_classes), aspect)
+        out.append(FrameResult(im.split, im.stem, gt, pred))
     return out
 
 

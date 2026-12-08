@@ -413,7 +413,8 @@ there) and is surfaced by the API status.
 
 ## ADR-0029 — Third-party Roboflow datasets
 
-**Context:** the user found public Roboflow Universe datasets of footvolley broadcasts. The
+**Context:** the user found public Roboflow Universe datasets of footvolley and beach volleyball
+broadcasts. The
 first is `henrique-gomide-phd/footvolley-ball-detector`, v3, MIT, ball boxes only. Its
 published model is YOLOv8s (Ultralytics, AGPL), which we do not use. The data can be used.
 
@@ -454,6 +455,31 @@ published model is YOLOv8s (Ultralytics, AGPL), which we do not use. The data ca
   ones. The detector knows a ball, but not the footvolley ball in broadcast clutter.
 * **Next step:** fine-tune on the train originals, then re-measure on test with the same
   command. Spec target: F1 ≥ 0.85.
+
+**Findings for court-keypoints v4** (`practica-keepcoding-norena`, Public Domain):
+* **Images:** 4,166 images from 1,770 originals, drawn from 7 World Footvolley broadcast
+  clips. The splits are by clip (test = video_01, valid = video_11).
+* **Keypoints:** 6 per instance: 4 corners and 2 net posts.
+  * The camera sits at the sideline by the net, so the near corners are almost never
+    labelled.
+  * Most instances have 3 labelled points; 385 have 4.
+* **Frame numbers:** these are not consecutive frames, since the score jumps between them.
+* **Use:** a possible start for automatic court calibration of side-view broadcasts. It
+  does not fit the product angle, and the MVP keeps the manual clicks.
+
+**Findings for beach-volleyball-players-teams** (`masters-jzkco`, CC BY 4.0):
+* **Images:** 7,660 images from 5,060 originals. The augmentation is a horizontal flip, so
+  copy grouping also tries mirrored boxes and pixels.
+* **Labels:** about 19.9k player boxes. `player_a` is the far team (median 52 px) and
+  `player_b` the near team (75 px). Referees and crew are not labelled.
+* **Angle:** beach volleyball broadcasts from an elevated camera behind the baseline. This
+  is the closest match to the product angle.
+* **Zero-shot result:** the players stage's RF-DETR medium (COCO person) on the 517 test
+  originals, at the operating threshold 0.4, IoU ≥ 0.5:
+  * recall is 0.967 overall: 0.954 for the far team, 0.980 for the near team;
+  * all 4 players are found in 88% of frames;
+  * there are 6.1 extra detections per frame, which the court filter has to remove.
+* **Attribution:** CC BY needs credit to the dataset authors on any derived weights.
 
 **Consequence:**
 * These broadcast datasets can add variety to detector training. They do not replace the

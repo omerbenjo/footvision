@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from footvision.cli import app
 from footvision.config import TrainingConfig
 from footvision.evaluation.coco_ball import FrameResult, count, detect_frames, summarise
+from footvision.evaluation.coco_players import PlayerFrame, iou_matrix, matched, recall
 from footvision.training.coco_inspect import (
     inspect,
     load_export,
@@ -71,6 +72,9 @@ def export(tmp_path: Path) -> Path:
     for k, gain in enumerate((1.12, 0.9)):  # augmented copies, boxes off by rounding
         img = _frame(1, (x, y), gain)
         train.append((f"frame0005_png.rf.c0{k}.jpg", img, [x + 1, y, BALL - 0.6, BALL]))
+    x, y = _ball_xy(7)  # a horizontally flipped copy
+    flip = np.ascontiguousarray(_frame(1, (x, y))[:, ::-1])
+    train.append(("frame0007_png.rf.f7.jpg", flip, [SIZE - x - BALL, y, BALL, BALL]))
     # another video exported with the same names
     train.append(("frame0001_png.rf.b1.jpg", _frame(2, (50, 50)), [50, 50, BALL, BALL]))
     _write(tmp_path, "train", train)
@@ -91,10 +95,10 @@ def test_helpers() -> None:
 
 def test_inspect(export: Path) -> None:
     s = inspect(export, TrainingConfig(), seq_len=8)
-    assert s["images"] == 15
+    assert s["images"] == 16
     assert s["originals"] == 13
-    assert s["augmented_copies"] == 2
-    assert s["copies_per_original"] == {1: 12, 3: 1}
+    assert s["augmented_copies"] == 3
+    assert s["copies_per_original"] == {1: 11, 2: 1, 3: 1}
     assert s["stems_shared_by_several_originals"] == 1  # frame0001: two videos
     assert s["splits"]["train"]["originals"] == 11
     assert s["splits"]["test"]["originals_without_boxes"] == 1
@@ -104,6 +108,32 @@ def test_inspect(export: Path) -> None:
     assert s["sequences"] == {"longest_run": 10, "runs_ge_8": 1, "frames_in_runs_ge_8": 10}
     assert s["held_out_with_train_twin"] == {"valid": 1}
     assert s["originals_in_several_splits"] == 0
+    assert "keypoints" not in s
+
+
+def test_keypoint_summary(tmp_path: Path) -> None:
+    d = tmp_path / "train"
+    d.mkdir()
+    cats = [{"id": 0, "name": "court"}, {"id": 1, "name": "court", "keypoints": ["a", "b", "c"]}]
+    images, anns = [], []
+    for i, flags in enumerate([(2, 2, 0), (2, 1, 0), (0, 2, 2)]):
+        name = f"video_01_f{i:04d}_jpg.rf.{i}.jpg"
+        cv2.imwrite(str(d / name), _frame(10 + i, None))
+        images.append({"id": i, "file_name": name, "width": SIZE, "height": SIZE})
+        kps = [v for f in flags for v in (10.0, 10.0, f)]
+        anns.append({"id": i, "image_id": i, "category_id": 1, "bbox": [0, 0, 50, 50],
+                     "keypoints": kps})  # fmt: skip
+    data = {"categories": cats, "images": images, "annotations": anns}
+    (d / "_annotations.coco.json").write_text(json.dumps(data))
+    s = inspect(tmp_path, TrainingConfig())
+    assert s["keypoints"] == {
+        "per_keypoint": {
+            "a": {"visible": 2, "occluded": 0},
+            "b": {"visible": 2, "occluded": 1},
+            "c": {"visible": 1, "occluded": 0},
+        },
+        "labelled_points_per_instance": {2: 3},
+    }
 
 
 def test_missing_export(tmp_path: Path) -> None:
@@ -162,3 +192,19 @@ def test_count_and_summarise() -> None:
     s = summarise(rs, thresholds=(0.1, 0.5))
     assert set(s) == {"all", "test", "valid"}
     assert s["all"]["frames"] == 5 and s["all"]["with_ball"] == 3  # type: ignore[index]
+
+
+def test_player_recall() -> None:
+    gt = ((100.0, 100.0, 50.0, 100.0), (400.0, 100.0, 20.0, 40.0))
+    xyxy = np.array([[102.0, 98.0, 151.0, 203.0], [700.0, 700.0, 750.0, 800.0]])
+    frame = PlayerFrame("test", "a", gt, ("player_b", "player_a"), xyxy, np.array([0.9, 0.5]))
+    assert matched(gt, xyxy, 0.5) == [True, False]
+    r = recall([frame], 0.4)
+    assert r["recall"] == 0.5
+    assert r["per_class"] == {
+        "player_a": {"boxes": 1, "found": 0, "recall": 0.0},
+        "player_b": {"boxes": 1, "found": 1, "recall": 1.0},
+    }
+    assert r["extra_detections_per_frame"] == 1.0
+    assert recall([frame], 0.6)["extra_detections_per_frame"] == 0.0
+    assert iou_matrix((), xyxy).shape == (0, 2)

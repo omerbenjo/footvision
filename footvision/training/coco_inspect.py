@@ -48,6 +48,8 @@ class CocoImage:
     height: int
     boxes: tuple[Box, ...]
     classes: tuple[str, ...]
+    # keypoint visibility flags per box (COCO: 0 unlabeled, 1 occluded, 2 visible), if any
+    keypoints: tuple[tuple[int, ...], ...] = ()
 
 
 def original_stem(file_name: str) -> str:
@@ -90,10 +92,11 @@ def load_export(root: Path) -> list[CocoImage]:
     for split in splits:
         data = json.loads((split / ANNOTATIONS).read_text(encoding="utf-8"))
         cats = {c["id"]: c["name"] for c in data["categories"]}
-        anns: dict[int, list[tuple[Box, str]]] = defaultdict(list)
+        anns: dict[int, list[tuple[Box, str, tuple[int, ...]]]] = defaultdict(list)
         for a in data["annotations"]:
             x, y, w, h = (float(v) for v in a["bbox"])
-            anns[a["image_id"]].append(((x, y, w, h), cats[a["category_id"]]))
+            vis = tuple(int(v) for v in a.get("keypoints", [])[2::3])
+            anns[a["image_id"]].append(((x, y, w, h), cats[a["category_id"]], vis))
         for im in data["images"]:
             pairs = sorted(anns[im["id"]])
             out.append(
@@ -103,11 +106,43 @@ def load_export(root: Path) -> list[CocoImage]:
                     stem=original_stem(im["file_name"]),
                     width=int(im["width"]),
                     height=int(im["height"]),
-                    boxes=tuple(b for b, _ in pairs),
-                    classes=tuple(c for _, c in pairs),
+                    boxes=tuple(b for b, _, _ in pairs),
+                    classes=tuple(c for _, c, _ in pairs),
+                    keypoints=tuple(k for _, _, k in pairs) if any(k for *_, k in pairs) else (),
                 )
             )
     return out
+
+
+def keypoint_names(root: Path) -> list[str]:
+    """Keypoint names of the first category that has them (COCO keypoint exports)."""
+    for path in sorted(root.glob(f"*/{ANNOTATIONS}")) + sorted(root.glob(ANNOTATIONS)):
+        for c in json.loads(path.read_text(encoding="utf-8"))["categories"]:
+            if c.get("keypoints"):
+                return [str(k) for k in c["keypoints"]]
+    return []
+
+
+def keypoint_summary(images: list[CocoImage], reps: list[int], names: list[str]) -> dict[str, Any]:
+    """Per keypoint: originals where it is labelled visible / occluded; labelled points per box."""
+    visible: Counter[int] = Counter()
+    occluded: Counter[int] = Counter()
+    per_box: Counter[int] = Counter()
+    for i in reps:
+        for flags in images[i].keypoints:
+            per_box[sum(f > 0 for f in flags)] += 1
+            for k, f in enumerate(flags):
+                if f == 2:
+                    visible[k] += 1
+                elif f == 1:
+                    occluded[k] += 1
+    label = names or [str(k) for k in range(max(visible | occluded, default=-1) + 1)]
+    return {
+        "per_keypoint": {
+            n: {"visible": visible[k], "occluded": occluded[k]} for k, n in enumerate(label)
+        },
+        "labelled_points_per_instance": dict(sorted(per_box.items())),
+    }
 
 
 def thumbnail(path: Path, size: int) -> FloatArray:
@@ -130,6 +165,26 @@ def boxes_match(a: tuple[Box, ...], b: tuple[Box, ...], tol_px: float) -> bool:
     )
 
 
+def mirrored(im: CocoImage) -> tuple[Box, ...]:
+    """Boxes of the horizontally flipped image (Roboflow's flip augmentation)."""
+    return tuple(sorted((im.width - x - w, y, w, h) for x, y, w, h in im.boxes))
+
+
+def flipped(thumb: FloatArray) -> FloatArray:
+    side = round(float(np.sqrt(len(thumb))))
+    return np.asarray(thumb.reshape(side, side)[:, ::-1].ravel(), dtype=np.float64)
+
+
+def is_copy(
+    a: CocoImage, b: CocoImage, ta: FloatArray, tb: FloatArray, cfg: TrainingConfig
+) -> bool:
+    """Same original: equal boxes and correlated pixels, as is or horizontally flipped."""
+    tol, corr = cfg.coco_copy_box_tol_px, cfg.coco_copy_min_corr
+    if boxes_match(a.boxes, b.boxes, tol) and correlation(ta, tb) >= corr:
+        return True
+    return boxes_match(a.boxes, mirrored(b), tol) and correlation(ta, flipped(tb)) >= corr
+
+
 class _Union:
     def __init__(self, n: int) -> None:
         self.parent = list(range(n))
@@ -147,7 +202,8 @@ class _Union:
 def group_copies(
     images: list[CocoImage], thumbs: list[FloatArray], cfg: TrainingConfig
 ) -> list[list[int]]:
-    """Indices of each original's copies (same stem, matching boxes, correlated pixels)."""
+    """Indices of each original's copies (same stem, matching boxes, correlated pixels;
+    horizontal flips included)."""
     u = _Union(len(images))
     by_stem: dict[str, list[int]] = defaultdict(list)
     for i, im in enumerate(images):
@@ -155,10 +211,7 @@ def group_copies(
     for idx in by_stem.values():
         for k, a in enumerate(idx):
             for b in idx[k + 1 :]:
-                if (
-                    boxes_match(images[a].boxes, images[b].boxes, cfg.coco_copy_box_tol_px)
-                    and correlation(thumbs[a], thumbs[b]) >= cfg.coco_copy_min_corr
-                ):
+                if is_copy(images[a], images[b], thumbs[a], thumbs[b], cfg):
                     u.join(a, b)
     groups: dict[int, list[int]] = defaultdict(list)
     for i in range(len(images)):
@@ -266,4 +319,9 @@ def inspect(root: Path, cfg: TrainingConfig, seq_len: int = 8) -> dict[str, Any]
             f"frames_in_runs_ge_{seq_len}": sum(n for n in chains if n >= seq_len),
         },
         "held_out_with_train_twin": train_twins(images, reps, thumbs, cfg),
+        **(
+            {"keypoints": keypoint_summary(images, reps, keypoint_names(root))}
+            if any(images[i].keypoints for i in reps)
+            else {}
+        ),
     }

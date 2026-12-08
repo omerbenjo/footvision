@@ -50,6 +50,7 @@ uv run footvision eval ball [--manifest eval/manifest.yaml]
 
 uv run footvision eval rally|touches|players
 uv run footvision eval coco-ball --dir data/roboflow/<name>     # zero-shot ball baseline on a COCO export
+uv run footvision eval coco-players --dir data/roboflow/<name>  # person recall per labelled player class
 
 # training (Phase 1; every step runs the test-set guard)
 uv run footvision train hard-examples --video data/raw/x.mp4 --out-dir data/hard_examples/x

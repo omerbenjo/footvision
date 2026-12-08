@@ -422,6 +422,50 @@ def eval_coco_ball_cmd(
     typer.echo(text)
 
 
+@eval_app.command("coco-players")
+def eval_coco_players_cmd(
+    dir: Annotated[
+        Path, typer.Option("--dir", exists=True, file_okay=False, help="Roboflow COCO export.")
+    ],
+    splits: Annotated[str, typer.Option(help="Comma-separated splits; empty = all.")] = "test",
+    device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
+    batch: Annotated[int, typer.Option(min=1)] = 8,
+    aspect: Annotated[float, typer.Option(help="Original frame aspect (un-stretch).")] = 16 / 9,
+    out: Annotated[Path | None, typer.Option(help="Results JSON.")] = None,
+    config: ConfigOpt = None,
+) -> None:
+    """Person-detector recall per labelled player class (the players stage's RF-DETR)."""
+    from footvision.evaluation.coco_players import detect_players, summarise
+    from footvision.paths import weights_dir
+    from footvision.players.detect import RFDETRDetector
+    from footvision.stages.ball import pick_device
+    from footvision.training.coco_inspect import group_copies, load_export, thumbnail
+    from footvision.weights import RFDETR_SOURCES, verified_path
+
+    cfg = _config(config, None)
+    images = load_export(dir)
+    thumbs = [thumbnail(im.path, cfg.training.coco_thumb_px) for im in images]
+    groups = group_copies(images, thumbs, cfg.training)
+    wanted = {s for s in splits.split(",") if s}
+    originals = [images[g[0]] for g in groups if not wanted or images[g[0]].split in wanted]
+    size = cfg.players.model_size
+    weights = verified_path(weights_dir() / RFDETR_SOURCES[size].filename)
+    detector = RFDETRDetector(size, weights, str(pick_device(device)), threshold=0.1)
+    frames = detect_players(originals, detector, aspect, batch)
+    summary = {
+        "dataset": str(dir),
+        "model": f"rf-detr-{size} (COCO person)",
+        "operating_threshold": cfg.players.det_conf,
+        "originals": len(originals),
+        **summarise(frames),
+    }
+    text = json.dumps(summary, indent=2)
+    path = out or Path("eval/results") / f"coco_players_{dir.name}_rfdetr-{size}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + "\n", encoding="utf-8")
+    typer.echo(text)
+
+
 # ----------------------------------------------------------------------------- train
 ManifestDefault = Path("eval/manifest.yaml")
 
