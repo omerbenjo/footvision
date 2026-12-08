@@ -48,15 +48,32 @@ uv run ruff check && uv run ruff format --check && uv run mypy footvision && uv 
 uv run pytest -m "not weights and not video"                      # what CI runs
 uv run footvision eval ball [--manifest eval/manifest.yaml]
 
-# infra / API
+uv run footvision eval rally|touches|players
+
+# training (Phase 1; every step runs the test-set guard)
+uv run footvision train hard-examples --video data/raw/x.mp4 --out-dir data/hard_examples/x
+uv run footvision train dataset --spec training/sets/<name>.yaml
+uv run footvision train finetune --dry-run
+
+# infra / API / worker
 cp .env.example .env && docker compose up -d
 uv run alembic upgrade head
+uv run footvision api create-user --email me@x --role admin
 uv run footvision serve              # GET http://127.0.0.1:8010/health
+uv run footvision worker             # RQ jobs: preview / process / refresh
+uv run footvision api purge-videos   # retention (daily)
+
+# web app
+cd web && npm install && npm run dev && npm test && npm run typecheck
 ```
 
 ## Layout
 
 `footvision/pipeline/dag.py` (DAG + cache), `footvision/stages/*` (one module per stage),
-`footvision/court.py` (geometry), `footvision/evaluation/*` (metrics + harness),
-`footvision/api/*` (FastAPI, SQLAlchemy models, Alembic), `configs/`, `eval/`, `training/`,
-`annotation/`, `vendor/`. Outputs: `outputs/<video_id>/<stage>/` (gitignored).
+`footvision/events/*` (bounces, rally FSM, candidates, touches), `footvision/players/*`,
+`footvision/analytics/*` (stats, insight rules, wording, clips, report),
+`footvision/evaluation/*` (metrics + harness), `footvision/training/*` (Phase 1 tooling),
+`footvision/api/*` (FastAPI routes, auth, storage, jobs, worker, models, Alembic), `web/`
+(React app), `configs/`, `eval/`, `training/`, `annotation/`, `vendor/`.
+Outputs: `outputs/<video_id>/<stage>/`; manual inputs in `outputs/<video_id>/manual/`
+(court clicks, names, touch corrections). All gitignored. Status per spec item: `docs/STATUS.md`.

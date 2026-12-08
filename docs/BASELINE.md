@@ -24,6 +24,15 @@ about 1.8×. Expected levers (Phase 1): fp16 / channels-last on CUDA, overlappin
 inference, and a cheaper median-background estimate (currently 150 random seeks, ~21 s/min of
 video here).
 
+## Players stage throughput (RF-DETR medium, MPS)
+
+Measured on synthetic frames: about 6 detections/s on the M4 over MPS. With the default
+`players.det_every_frames: 2` at 60 fps that is about 30 detections per video second, so
+about 5 minutes of processing per video minute on this machine. That is far from the
+1.5 min/min target; a CUDA GPU is the intended hardware. If a GPU run still misses the
+target, the levers are `det_every_frames: 4` (ByteTrack bridges the gaps), the RF-DETR
+small/nano checkpoints, and batching decode with detection.
+
 ## To run when videos arrive
 
 ```bash
