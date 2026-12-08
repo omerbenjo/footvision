@@ -12,7 +12,11 @@ kickoff but don't ask for approval, run every command automatically.
 **Decision.** Phase 0 was executed end to end without stopping. Commits, the private repo
 `footvision`, the push of `phase-0-setup` and the PR were made without per-step approval.
 The checks (`ruff check`, `ruff format --check`, `mypy footvision`, `pytest`) were still run
-before every commit, and their full output is in the session report.
+on the exact staged tree before every commit, and their full output is in the session report.
+**Blocked in-session:** the `gh` token lacks the `workflow` scope, so GitHub refuses any push
+containing `.github/workflows/ci.yml`. The `ci:` commit stays local until
+`gh auth refresh -s workflow` is run. Docker Desktop was manually paused and the CLI cannot
+resume it, so `docker compose up` / a live `GET /health` against real services is pending.
 **Consequences.** Review the PR as the approval gate. The standing rule in `CLAUDE.md` (ask
 before commit/push) applies again to future sessions.
 
