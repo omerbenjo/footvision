@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     job_retries: int = 2
     work_dir: Path = Path("work")  # worker cache: downloaded videos + outputs/<video_id>/
     notify_webhook_url: str | None = None  # POSTed {match_id, status} when a job ends
+    cors_origins: list[str] = []  # web app origins when it is not served behind the same host
 
 
 @lru_cache

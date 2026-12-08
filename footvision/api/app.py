@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from footvision import __version__
@@ -15,6 +16,13 @@ from footvision.api.settings import Settings, get_settings
 
 app = FastAPI(title="FootVision API", version=__version__)
 app.include_router(router)
+if get_settings().cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().cors_origins,
+        allow_methods=["*"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 CHECKS: dict[str, Callable[[Settings], None]] = {
     "db": health.check_db,

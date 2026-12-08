@@ -1,0 +1,20 @@
+# web/ — FootVision web app (React + Vite + TypeScript)
+
+Hebrew, right-to-left UI for the spec's user flow: upload with the 4 consents, court
+calibration (6 clicks plus overlay approval), player assignment from crops, processing
+progress, event review and corrections, then the report (insights with clips, landing map,
+player table, comparison with previous matches).
+
+```bash
+cd web
+npm install
+npm run dev          # http://localhost:5173, proxies /api -> http://127.0.0.1:8010 (footvision serve)
+npm test             # vitest (upload slicing/retries, clicks, court geometry, validation)
+npm run build        # typecheck + dist/
+```
+
+* Sign in with an API token (`uv run footvision api create-user --email ... --role ...`).
+* Uploads go straight from the browser to S3/MinIO with presigned multipart URLs. The
+  bucket's CORS must allow `PUT` from the web origin and expose the `ETag` header.
+* To serve the app from another origin, set `VITE_API_BASE` at build time and
+  `CORS_ORIGINS` on the API.
