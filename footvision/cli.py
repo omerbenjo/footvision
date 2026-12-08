@@ -411,6 +411,25 @@ def train_export_ball(
     typer.echo(f"{out}: {len(df)} frames, {int(df['Visibility'].sum())} with a ball")
 
 
+@train_app.command("inspect-coco")
+def train_inspect_coco(
+    dir: Annotated[
+        Path, typer.Option("--dir", exists=True, file_okay=False, help="Roboflow COCO export.")
+    ],
+    seq_len: Annotated[int, typer.Option(min=2, help="TrackNet sequence length.")] = 8,
+    out: Annotated[Path | None, typer.Option(help="Also write the summary JSON here.")] = None,
+) -> None:
+    """Summarise a third-party COCO export: classes, box sizes, sources, sequences, leakage."""
+    from footvision.training.coco_inspect import inspect
+
+    summary = inspect(dir, seq_len)
+    text = json.dumps(summary, indent=2, ensure_ascii=False)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text + "\n", encoding="utf-8")
+    typer.echo(text)
+
+
 @train_app.command("hard-examples")
 def train_hard_examples(
     video: VideoOpt,

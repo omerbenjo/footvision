@@ -54,6 +54,7 @@ uv run footvision eval rally|touches|players
 uv run footvision train hard-examples --video data/raw/x.mp4 --out-dir data/hard_examples/x
 uv run footvision train dataset --spec training/sets/<name>.yaml
 uv run footvision train finetune --dry-run
+uv run footvision train inspect-coco --dir data/roboflow/<name>   # third-party COCO export
 
 # infra / API / worker
 cp .env.example .env && docker compose up -d
