@@ -36,6 +36,9 @@ api = [
     "redis>=5.0",
     "httpx>=0.27",
 ]
+llm = [
+    "anthropic>=1",
+]
 
 [project.scripts]
 footvision = "footvision.cli:app"

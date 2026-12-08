@@ -146,9 +146,22 @@ class StatsConfig(_Section):
 class InsightsConfig(_Section):
     min_insights: int = Field(default=3, ge=0)
     max_insights: int = Field(default=5, ge=1)
-    llm_model: str = "claude-sonnet-5-5"
+    use_llm: bool = True  # False: template wording only (no network)
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: str = Field(default="low", pattern=r"^(low|medium|high|xhigh|max)$")
+    language: str = Field(default="he", pattern=r"^(he|en)$")
     clip_pad_s: float = Field(default=1.0, ge=0.0)
     max_clips_per_insight: int = Field(default=3, ge=0)
+    clips: bool = True  # cut and blur clips with FFmpeg
+    # Rule thresholds (spec "Insights" table; values are starting points for tuning)
+    min_events: int = Field(default=3, ge=1)  # fewest events a rule may generalise from
+    coverage_gap_min_share: float = Field(default=0.4, gt=0.0, le=1.0)
+    coverage_gap_min_partner_dist_m: float = Field(default=1.0, ge=0.0)
+    reception_min_ratio: float = Field(default=1.5, gt=1.0)
+    serve_deep_m: float = Field(default=2.0, gt=0.0)  # landing within this of the baseline
+    serve_min_diff: float = Field(default=0.2, gt=0.0, le=1.0)
+    defense_min_diff_m: float = Field(default=1.0, gt=0.0)
+    attack_min_share: float = Field(default=0.5, gt=0.0, le=1.0)
 
 
 class PipelineConfig(_Section):

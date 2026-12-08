@@ -85,6 +85,18 @@ stats:
 insights:
   min_insights: 3
   max_insights: 5
-  llm_model: claude-sonnet-5-5
+  use_llm: true               # false = template wording, no network call
+  llm_model: claude-opus-5-5  # wording only; receives rule results with slot labels, no names
+  llm_effort: low
+  language: he
   clip_pad_s: 1.0
   max_clips_per_insight: 3
+  clips: true
+  min_events: 3
+  coverage_gap_min_share: 0.4
+  coverage_gap_min_partner_dist_m: 1.0
+  reception_min_ratio: 1.5
+  serve_deep_m: 2.0
+  serve_min_diff: 0.2
+  defense_min_diff_m: 1.0
+  attack_min_share: 0.5

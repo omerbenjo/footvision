@@ -299,3 +299,33 @@ there) and is surfaced by the API status.
 * Additive fields: `Touch.touch_id/kind/probs/crosses_net/shark/body_part_low_confidence/
   landing_source`, `Rally.landing_xy/landing_line_dist_m/uncertain/fault`,
   `MatchEvents.court_size_m/low_reliability`.
+
+## ADR-0026 — Stats, insights, wording and clips (Phase 4)
+* **Names** live in `outputs/<video_id>/manual/players.json`: detected slot → {name, final
+  slot}. It is an external input of `stats`, so renaming or fixing a team swap re-runs only
+  `stats` and `insights`. A team letter swap remaps `serving_team` and `winner_team` through
+  slot A1.
+* **Uncertain rallies** (landing within `stats.line_uncertain_m` of a line) count in the
+  score but are left out of every success percentage and every insight rule.
+* **Insight rules:** one module per rule (`analytics/insights/`). Each rule returns facts, a
+  score in 0..1, the rallies that illustrate it, and a he/en template. The strongest results
+  are kept, at most one per (rule, subject), up to `max_insights`. Rules ask for at least
+  `min_events` events. On a short match there may be fewer than `min_insights` insights. This
+  is logged rather than padded with weak claims.
+* **Wording:** templates always exist. If `insights.use_llm` is set and the optional `llm`
+  extra is installed, Claude (`insights.llm_model`, structured JSON output, server-side
+  fallbacks) rephrases them.
+  * **Privacy:** the model sees only slot labels (A1..B2) and the numeric facts. Names are
+    substituted locally afterwards. No video, images or names leave the machine.
+  * **Numbers check:** a sentence that contains any number not in the rule's facts is
+    discarded, and that insight falls back to its template.
+  * **Failures:** any API failure (no credentials, rate limit, network, refusal, malformed
+    output) falls back to templates and is recorded in `insights.json` → `wording.error`.
+  * **Credentials:** `ant auth login` or `ANTHROPIC_API_KEY`.
+* **Clips:** one per illustrating rally (up to `max_clips_per_insight`), padded by
+  `clip_pad_s`. Encoding is H.264/yuv420p with faststart. Bystanders (`players/others.parquet`)
+  are Gaussian-blurred in every frame, and a box is held for a few frames to cover the
+  detector's stride. Without ffmpeg, clips are skipped and the report is still written.
+* **Report:** `report.json` (for the web app) and a self-contained `report.html` (RTL for
+  Hebrew). The HTML holds the score, insights with clips, per-player tables, and an SVG court
+  with serve and attack landings. All user text is HTML-escaped.
