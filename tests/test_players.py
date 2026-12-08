@@ -156,3 +156,15 @@ def test_one_euro_converges_and_lags_little() -> None:
 )
 def test_best_assignment(cost: list[list[float]], expected: set[tuple[int, int]]) -> None:
     assert set(_best_assignment(np.array(cost))) == expected
+
+
+@pytest.mark.parametrize("people", [False, True])
+def test_no_players_on_court(tmp_path: Path, config: PipelineConfig, people: bool) -> None:
+    """An empty video (or only bystanders far off court) gives empty, writable tables."""
+    extra = [(f, 20.0, 5.0) for f in range(0, 60, EVERY)] if people else []
+    dets = _detections({"none": [None] * 60}, extra)
+    res = track_players(dets, synth.mapper(), synth.S, synth.FPS, config.players)
+    assert res.players.empty
+    assert len(res.others) == (30 if people else 0)
+    back = read_players_parquet(write_players_parquet(res.players, tmp_path / "p.parquet"))
+    assert back.empty and {"cx", "cy", "player_id"} <= set(back.columns)

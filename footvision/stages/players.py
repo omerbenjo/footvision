@@ -91,7 +91,7 @@ def track_players(
         kept, size_m, fps, cfg.reid_max_gap_s, cfg.reid_max_dist_m, cfg.reid_group_s
     )
     kept = kept[kept["track_id"].isin(list(links.track_slot))].copy()
-    kept["player_id"] = kept["track_id"].map(links.track_slot)
+    kept["player_id"] = kept["track_id"].map(links.track_slot).astype(str)
     kept["team"] = kept["player_id"].str[0]
     kept["reid_uncertain"] = kept["track_id"].map(links.track_uncertain).astype(bool)
     # Bystanders = off-court people + on-court tracks that are not one of the four players.
