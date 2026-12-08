@@ -46,4 +46,22 @@ def test_models_cover_spec_tables() -> None:
         "touches",
         "insights",
         "corrections",
+        "users",
+        "consents",
     }
+
+
+def test_migrations_render_offline(capsys: pytest.CaptureFixture[str]) -> None:
+    """0001 + 0002 produce SQL for every model table (no database needed)."""
+    from alembic import command
+    from alembic.config import Config
+
+    from footvision.api.db import Base
+    from footvision.paths import project_root
+
+    command.upgrade(Config(str(project_root() / "alembic.ini")), "head", sql=True)
+    sql = capsys.readouterr().out
+    for table in Base.metadata.tables:
+        assert f"CREATE TABLE {table}" in sql
+    for col in ("training_consent", "players_summary", "touch_key", "rally_index"):
+        assert col in sql

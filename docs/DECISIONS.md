@@ -356,3 +356,57 @@ there) and is surfaced by the API status.
   on the GPU machine. The starting checkpoint must pass the weights-manifest sha256 check
   before the script loads it. The upstream script loads it with `torch.load(...,
   weights_only=False)`, which is acceptable only for that pinned, verified file.
+
+## ADR-0028 — Product backend (API, queue, storage, users, privacy)
+* **Flow and endpoints (spec table plus helpers):**
+  * `POST /matches` creates the match with the 4 consents and returns presigned multipart
+    upload URLs. `POST /matches/{id}/upload/complete` finishes the upload.
+  * `GET /matches/{id}/frame` returns a frame for the click screen.
+  * `POST /matches/{id}/calibration` returns an overlay to approve. With `confirm: true` it
+    saves the clicks and queues the tracking preview. A net error above 30 cm is refused
+    (spec).
+  * `GET /matches/{id}/players/preview` and `PUT /matches/{id}/players` handle the player
+    crops and name assignment.
+  * `POST /matches/{id}/process`, `GET .../status` (per-stage progress) and `GET .../events`.
+  * `PATCH /touches/{id}` records a correction and queues a stats + insights refresh.
+  * `GET .../report` returns report.json with presigned clip links and each player's history.
+  * Also: `GET /players/{id}/history`, `GET /matches`, `DELETE /matches/{id}`, `POST /users`,
+    `GET /me`.
+* **Preview:** the preview job runs the DAG up to `players` over the whole video rather than
+  the spec's first 60 s. Every later step reuses that cache, so tracking is never repeated.
+  The crops come from the first minute, as the spec says.
+* **Auth:** bearer tokens. Only the token's sha256 is stored; the token is shown once
+  (`footvision api create-user`, or `POST /users` by an admin).
+  * A player sees matches they play in. A coach sees matches of the players they own. The
+    uploader sees their own uploads. An admin sees everything.
+  * Only the uploader (or an admin) changes a match.
+  * An invisible match returns 404, not 403, so match ids don't leak.
+* **Consent:**
+  * All 4 players must consent explicitly. A minor needs a guardian's name and consent.
+  * Training use is a separate consent per player. `matches.training_consent` is true only
+    when all 4 agreed, and only those matches may feed training data.
+* **Retention:** `footvision api purge-videos` runs daily. It deletes source videos older than
+  `retention_days` (default 30) and keeps the processed data. A deleted source can no longer
+  be re-processed. `DELETE /matches/{id}` erases everything for that match.
+* **Storage:**
+  * The browser uploads straight to S3 or MinIO with presigned part URLs. Parts are 64 MiB,
+    grown as needed to stay within 10,000 parts.
+  * Presigned URLs expire after 15 minutes.
+  * Encryption at rest is a bucket and database setting (S3 SSE / MinIO KES, encrypted
+    volume), not set in code.
+* **Queue:** RQ on Redis with 2 retries. Stages are cached, so a retry resumes after the
+  failing stage. Per-stage progress comes from the new `run_dag(on_event=...)` callback.
+* **Reliability:** if a stage after `rally` fails, the match still completes with a
+  degraded report (`matches.degraded` names the failed stage). That report has rallies,
+  score and heatmaps but no touches or insights.
+* **Corrections:**
+  * Stored in final-slot space and applied in the `stats` stage (external input
+    `manual/touch_corrections.json`). The model's own `match_events.json` stays untouched
+    for evaluation.
+  * Correction rows keep match, frame and touch key, and their touch FK is SET NULL. A
+    re-run therefore never deletes training labels.
+* **Portability:** models use JSONB, ARRAY and UUID on Postgres and JSON on SQLite, so the
+  API tests run without Docker. Migrations stay Postgres-specific, and a test renders them
+  offline.
+* **Notification:** an optional webhook (`NOTIFY_WEBHOOK_URL`) receives
+  `{match_id, status}` when a job ends.

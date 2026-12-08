@@ -18,10 +18,12 @@ weights_app = typer.Typer(help="Model weights.", no_args_is_help=True)
 eval_app = typer.Typer(help="Evaluation harness (test set in eval/manifest.yaml).")
 court_app = typer.Typer(help="Court calibration.", no_args_is_help=True)
 train_app = typer.Typer(help="Phase 1 data and training tools.", no_args_is_help=True)
+api_app = typer.Typer(help="Backend administration (needs the `api` extra).", no_args_is_help=True)
 app.add_typer(weights_app, name="weights")
 app.add_typer(eval_app, name="eval")
 app.add_typer(court_app, name="court")
 app.add_typer(train_app, name="train")
+app.add_typer(api_app, name="api")
 
 VideoOpt = Annotated[
     Path, typer.Option("--video", "-v", exists=True, dir_okay=False, help="Input video.")
@@ -148,6 +150,52 @@ def serve(
     import uvicorn
 
     uvicorn.run("footvision.api.app:app", host=host, port=port)
+
+
+@app.command()
+def worker(
+    burst: Annotated[bool, typer.Option(help="Exit when the queue is empty.")] = False,
+) -> None:
+    """Run an RQ worker for preview / process / refresh jobs (GPU machine)."""
+    from redis import Redis
+    from rq import Queue, Worker
+
+    from footvision.api.settings import get_settings
+
+    s = get_settings()
+    conn = Redis.from_url(s.redis_url)
+    Worker([Queue(s.queue_name, connection=conn)], connection=conn).work(burst=burst)
+
+
+@api_app.command("create-user")
+def api_create_user(
+    email: Annotated[str, typer.Option()],
+    role: Annotated[str, typer.Option(help="player / coach / admin")] = "player",
+    name: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Create a user and print its API token (shown once)."""
+    from footvision.api.auth import create_user
+    from footvision.api.db import ROLES
+    from footvision.api.session import session_factory
+
+    if role not in ROLES:
+        raise typer.BadParameter(f"role must be one of {ROLES}")
+    with session_factory()() as session:
+        user, token = create_user(session, email, role, name)
+        session.commit()
+        typer.echo(f"user {user.id} ({role})\ntoken: {token}")
+
+
+@api_app.command("purge-videos")
+def api_purge_videos() -> None:
+    """Delete source videos past their retention period (run daily, e.g. from cron)."""
+    from footvision.api.deps import get_storage
+    from footvision.api.retention import purge_expired_videos
+    from footvision.api.session import session_factory
+
+    with session_factory()() as session:
+        purged = purge_expired_videos(session, get_storage())
+    typer.echo(f"deleted {len(purged)} source videos")
 
 
 # ----------------------------------------------------------------------------- weights

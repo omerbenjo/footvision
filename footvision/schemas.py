@@ -122,6 +122,7 @@ class Touch(_Model):
     kind: str | None = None  # turn | speed | occluded (how the candidate was found)
     landing_source: str | None = None  # bounce | receiver (next contact position)
     probs: dict[str, float] = Field(default_factory=dict)  # attribution over the 4 slots
+    corrected: bool = False  # changed by a user correction (footvision.corrections)
 
 
 class Rally(_Model):

@@ -1,7 +1,8 @@
 """`stats` stage (Phase 4): per-player and per-pair statistics (`analytics.stats`).
 
 Reads `match_events.json` and player positions, applies the user's name assignment
-(`manual/players.json`, an external input: renaming re-runs only stats and insights).
+(`manual/players.json`) and touch corrections (`manual/touch_corrections.json`). Both are
+external inputs: renaming or correcting re-runs only stats and insights.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from footvision.analytics.stats import StatsParams, compute_stats
+from footvision.corrections import apply_corrections, corrections_path, load_corrections
 from footvision.naming import assignment_path, load_assignment, remap_events, remap_players
 from footvision.pipeline.dag import StageContext
 from footvision.schemas import MatchEvents
@@ -25,12 +27,13 @@ class StatsStage(BaseStage):
     phase = 4
 
     def external_inputs(self, ctx: StageContext) -> list[Path]:
-        return [assignment_path(ctx.run_dir)]
+        return [assignment_path(ctx.run_dir), corrections_path(ctx.run_dir)]
 
     def run(self, ctx: StageContext) -> Path:
         probe = load_probe(ctx.inputs["probe"])
         a = load_assignment(ctx.run_dir)
         events = remap_events(MatchEvents.model_validate(read_json(ctx.inputs["touches"])), a)
+        events = apply_corrections(events, load_corrections(ctx.run_dir))
         players = remap_players(read_players_parquet(ctx.inputs["players"]), a)
         p = StatsParams(
             size_m=ctx.config.court.size_m,

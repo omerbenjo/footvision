@@ -37,6 +37,8 @@ weights/*
 
 # --- Pipeline outputs and caches ---
 outputs/
+work/
+runs/
 eval/results/*
 !eval/results/.gitkeep
 .cache/
@@ -47,7 +49,6 @@ eval/results/*
 htmlcov/
 
 # --- Training artefacts ---
-runs/
 training/runs/
 wandb/
 lightning_logs/

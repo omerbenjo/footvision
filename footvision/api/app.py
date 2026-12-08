@@ -1,4 +1,4 @@
-"""FastAPI app. Phase 0: `GET /health` only."""
+"""FastAPI app: `GET /health` plus the product API (`footvision.api.routes`)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,11 @@ from fastapi.responses import JSONResponse
 
 from footvision import __version__
 from footvision.api import health
+from footvision.api.routes import router
 from footvision.api.settings import Settings, get_settings
 
 app = FastAPI(title="FootVision API", version=__version__)
+app.include_router(router)
 
 CHECKS: dict[str, Callable[[Settings], None]] = {
     "db": health.check_db,

@@ -32,6 +32,12 @@ def check_redis(s: Settings) -> None:
 
 
 def check_s3(s: Settings) -> None:
-    # MinIO's unauthenticated liveness endpoint; S3 credentials are exercised in later phases.
+    if s.s3_endpoint_url is None:  # AWS S3: check the bucket with the credentials
+        from footvision.api.storage import S3Storage
+
+        st = S3Storage(s)
+        st.client.head_bucket(Bucket=st.bucket)
+        return
+    # MinIO's unauthenticated liveness endpoint.
     r = httpx.get(f"{s.s3_endpoint_url.rstrip('/')}/minio/health/live", timeout=s.health_timeout_s)
     r.raise_for_status()
