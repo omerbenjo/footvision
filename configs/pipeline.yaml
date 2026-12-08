@@ -4,6 +4,8 @@
 court:
   size_m: 8.5            # 8 / 8.5 / 9 — side length of each (square) half; chosen in the calibration screen
   net_height_m: 2.2
+  motion_check_every_frames: 30   # additive keys below each section: DECISIONS.md ADR-0020
+  motion_max_shift_px: 3
 rules:
   max_touches_per_side: 3
   no_consecutive_touch: true
@@ -17,16 +19,41 @@ ball:
   heatmap_threshold: 0.5
   max_residual_px: 25
   max_gap_frames: 8
+  bounce_min_down_speed_px_s: 250
+  bounce_min_player_dist_m: 1.0
 players:
   det_conf: 0.4
   court_margin_m: 2.0
   reid_max_gap_s: 2.0
   reid_max_dist_m: 1.5
   max_speed_mps: 10
+  model_size: medium        # RF-DETR COCO checkpoint (Apache-2.0); "base" is deprecated upstream
+  det_every_frames: 2
+  det_batch_size: 8
+  track_activation_conf: 0.5
+  track_high_conf: 0.6
+  track_lost_s: 1.0
+  max_per_side: 2
+  max_overlap_frac: 0.1
+  reid_group_s: 0.25
+  interp_max_gap_s: 0.5
+  one_euro_min_cutoff: 1.0
+  one_euro_beta: 0.05
+  one_euro_d_cutoff: 1.0
+  preview_s: 60
+pose:
+  window_frames: 10
+  model: rtmpose-m
+  min_bbox_px: 24
 rally:
   serve_still_s: 0.5
   serve_timeout_s: 15
   dead_after_lost_s: 2.0
+  dead_hold_s: 3.0
+  still_max_speed_px_s: 60
+  serve_kick_min_speed_px_s: 500
+  serve_zone_m: 2.5
+  net_stop_dist_m: 1.0
 touches:
   k_frames: 3
   min_turn_deg: 35
@@ -34,3 +61,17 @@ touches:
   max_dist_bbox_ratio: 0.25
   nms_window: 6
   attribution_window: 6
+  occlusion_max_gap_frames: 12
+  body_part_margin: 0.15
+  shark_max_net_dist_m: 2.0
+  violation_min_prob: 0.5
+  attribution_eps_px: 5.0
+stats:
+  line_uncertain_m: 0.30
+  heatmap_cell_m: 0.5
+insights:
+  min_insights: 3
+  max_insights: 5
+  llm_model: claude-sonnet-5-5
+  clip_pad_s: 1.0
+  max_clips_per_insight: 3

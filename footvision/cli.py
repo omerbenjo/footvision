@@ -149,11 +149,25 @@ def serve(
 
 # ----------------------------------------------------------------------------- weights
 @weights_app.command("pull")
-def weights_pull() -> None:
+def weights_pull(
+    players: Annotated[
+        bool, typer.Option("--players/--no-players", help="RF-DETR (players.model_size).")
+    ] = True,
+    pose: Annotated[bool, typer.Option("--pose/--no-pose", help="RTMPose (pose.model).")] = True,
+    config: ConfigOpt = None,
+) -> None:
     """Download weights into weights/ and write weights/manifest.json."""
-    from footvision.weights import pull, read_manifest
+    from footvision.weights import RFDETR_SOURCES, RTMPOSE_SOURCES, pull, pull_urls, read_manifest
 
+    cfg = _config(config, None)
     path = pull()
+    extra = []
+    if players:
+        extra.append(RFDETR_SOURCES[cfg.players.model_size])
+    if pose:
+        extra.append(RTMPOSE_SOURCES[cfg.pose.model])
+    if extra:
+        path = pull_urls(extra)
     for e in read_manifest(path.parent).values():
         typer.echo(
             f"{e.file}  {e.size_bytes / 1e6:.1f} MB  sha256={e.sha256}  "

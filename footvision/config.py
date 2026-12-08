@@ -25,6 +25,10 @@ class CourtConfig(_Section):
     # Side length of each square half of the court (m). Full court is size_m x 2*size_m.
     size_m: float = Field(ge=8.0, le=9.0)
     net_height_m: float = Field(gt=0.0, le=3.0)
+    # Additive (ADR-0020): camera-motion check (spec "Court calibration": ORB every 30
+    # frames, median shift above 3 px -> update H and flag the segment).
+    motion_check_every_frames: int = Field(default=30, ge=1)
+    motion_max_shift_px: float = Field(default=3.0, gt=0.0)
 
 
 class RulesConfig(_Section):
@@ -42,6 +46,10 @@ class BallConfig(_Section):
     heatmap_threshold: float = Field(gt=0.0, lt=1.0)
     max_residual_px: float = Field(gt=0.0)
     max_gap_frames: int = Field(ge=0)
+    # Additive (ADR-0020): bounce = downward image speed (px/s @1080p) that stops or flips at
+    # once, at least `bounce_min_player_dist_m` from every player's feet.
+    bounce_min_down_speed_px_s: float = Field(default=250.0, gt=0.0)
+    bounce_min_player_dist_m: float = Field(default=1.0, ge=0.0)
 
 
 class PlayersConfig(_Section):
@@ -50,12 +58,40 @@ class PlayersConfig(_Section):
     reid_max_gap_s: float = Field(gt=0.0)
     reid_max_dist_m: float = Field(gt=0.0)
     max_speed_mps: float = Field(gt=0.0)
+    # Additive (ADR-0020).
+    model_size: str = Field(default="medium", pattern=r"^(nano|small|medium|base|large)$")
+    det_every_frames: int = Field(default=2, ge=1)  # detect every N frames, interpolate between
+    det_batch_size: int = Field(default=8, ge=1)
+    track_activation_conf: float = Field(default=0.5, gt=0.0, le=1.0)  # ByteTrack new track
+    track_high_conf: float = Field(default=0.6, gt=0.0, le=1.0)  # ByteTrack first association
+    track_lost_s: float = Field(default=1.0, gt=0.0)  # ByteTrack lost buffer
+    max_per_side: int = Field(default=2, ge=1)  # 2v2: two players each side of the net
+    max_overlap_frac: float = Field(default=0.1, ge=0.0, le=1.0)  # extra track tolerated
+    reid_group_s: float = Field(default=0.25, gt=0.0)  # tracks starting together: Hungarian
+    interp_max_gap_s: float = Field(default=0.5, ge=0.0)  # fill within one track only
+    one_euro_min_cutoff: float = Field(default=1.0, gt=0.0)
+    one_euro_beta: float = Field(default=0.05, ge=0.0)
+    one_euro_d_cutoff: float = Field(default=1.0, gt=0.0)
+    preview_s: float = Field(default=60.0, gt=0.0)  # name assignment from the first minute
+
+
+class PoseConfig(_Section):
+    # Spec "Performance": pose runs only in +-10 frame windows around touch candidates.
+    window_frames: int = Field(default=10, ge=0)
+    model: str = Field(default="rtmpose-m", pattern=r"^rtmpose-(s|m|x)$")
+    min_bbox_px: int = Field(default=24, ge=1)
 
 
 class RallyConfig(_Section):
     serve_still_s: float = Field(gt=0.0)
     serve_timeout_s: float = Field(gt=0.0)
     dead_after_lost_s: float = Field(gt=0.0)
+    # Additive (ADR-0020): values from the spec's FSM diagram / text, made explicit.
+    dead_hold_s: float = Field(default=3.0, ge=0.0)  # DEAD -> IDLE "after 3 s"
+    still_max_speed_px_s: float = Field(default=60.0, gt=0.0)  # "ball still" (@1080p)
+    serve_kick_min_speed_px_s: float = Field(default=500.0, gt=0.0)  # "speed spike" (@1080p)
+    serve_zone_m: float = Field(default=2.5, gt=0.0)  # ball rests within this of a baseline
+    net_stop_dist_m: float = Field(default=1.0, gt=0.0)  # "ball stopped near the net"
 
 
 class TouchesConfig(_Section):
@@ -65,6 +101,12 @@ class TouchesConfig(_Section):
     max_dist_bbox_ratio: float = Field(gt=0.0)
     nms_window: int = Field(ge=1)
     attribution_window: int = Field(ge=1)
+    # Additive (ADR-0020): values from the spec text, made explicit.
+    occlusion_max_gap_frames: int = Field(default=12, ge=1)  # touch hidden by a body
+    body_part_margin: float = Field(default=0.15, ge=0.0, lt=1.0)  # "less than 15% apart"
+    shark_max_net_dist_m: float = Field(default=2.0, gt=0.0)
+    violation_min_prob: float = Field(default=0.5, gt=0.0, le=1.0)
+    attribution_eps_px: float = Field(default=5.0, gt=0.0)
 
     @model_validator(mode="after")
     def _check_ratio_range(self) -> TouchesConfig:
@@ -74,14 +116,30 @@ class TouchesConfig(_Section):
         return self
 
 
+class StatsConfig(_Section):
+    line_uncertain_m: float = Field(default=0.30, ge=0.0)  # spec: within 30 cm of a line
+    heatmap_cell_m: float = Field(default=0.5, gt=0.0)
+
+
+class InsightsConfig(_Section):
+    min_insights: int = Field(default=3, ge=0)
+    max_insights: int = Field(default=5, ge=1)
+    llm_model: str = "claude-sonnet-5-5"
+    clip_pad_s: float = Field(default=1.0, ge=0.0)
+    max_clips_per_insight: int = Field(default=3, ge=0)
+
+
 class PipelineConfig(_Section):
     court: CourtConfig
     rules: RulesConfig
     video: VideoConfig
     ball: BallConfig
     players: PlayersConfig
+    pose: PoseConfig = PoseConfig()
     rally: RallyConfig
     touches: TouchesConfig
+    stats: StatsConfig = StatsConfig()
+    insights: InsightsConfig = InsightsConfig()
 
     def section(self, name: str) -> dict[str, Any]:
         """JSON-serialisable dict of one section (used for cache keys)."""

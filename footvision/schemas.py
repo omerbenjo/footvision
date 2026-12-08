@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # ----------------------------------------------------------------------------- ball.parquet
 # Spec columns: frame, visible, x_px, y_px, vx, vy, is_bounce, court_x, court_y.
-# `conf` and `outlier` are additive debugging columns (DECISIONS.md ADR-0009).
+# `conf`, `outlier` and `interpolated` are additive columns (DECISIONS.md ADR-0009).
 # Pixel positions are NaN when not visible; court_x/court_y are only set on bounces.
 # vx, vy are in pixels per second (image y grows downwards).
 BALL_SCHEMA = pa.schema(
@@ -25,20 +25,50 @@ BALL_SCHEMA = pa.schema(
         pa.field("court_y", pa.float64()),
         pa.field("conf", pa.float64()),
         pa.field("outlier", pa.bool_(), nullable=False),
+        pa.field("interpolated", pa.bool_(), nullable=False),
     ]
 )
 
 # ----------------------------------------------------------------------------- players.parquet
 # Spec columns: frame, player_id, team, bbox, foot_court_xy, speed, keypoints[17x3].
+# `keypoints` stays null here: pose runs only around touch candidates (pose.parquet,
+# ADR-0022). track_id, conf, interpolated, reid_uncertain are additive (ADR-0021).
 PLAYERS_SCHEMA = pa.schema(
     [
         pa.field("frame", pa.int64(), nullable=False),
         pa.field("player_id", pa.string(), nullable=False),  # A1 / A2 / B1 / B2
         pa.field("team", pa.string(), nullable=False),  # A / B
         pa.field("bbox", pa.list_(pa.float64(), 4)),  # x1, y1, x2, y2 in pixels
-        pa.field("foot_court_xy", pa.list_(pa.float64(), 2)),  # metres
+        pa.field("foot_court_xy", pa.list_(pa.float64(), 2)),  # metres, One-Euro smoothed
         pa.field("speed", pa.float64()),  # m/s
         pa.field("keypoints", pa.list_(pa.list_(pa.float64(), 3), 17)),  # COCO x, y, conf
+        pa.field("track_id", pa.int64(), nullable=False),  # ByteTrack id
+        pa.field("conf", pa.float64()),  # detector confidence (interpolated on fill rows)
+        pa.field("interpolated", pa.bool_(), nullable=False),
+        pa.field("reid_uncertain", pa.bool_(), nullable=False),  # slot link was a guess
+    ]
+)
+
+# ----------------------------------------------------------------------------- others.parquet
+# People detected who are not one of the four players: blurred in clips (privacy).
+OTHERS_SCHEMA = pa.schema(
+    [
+        pa.field("frame", pa.int64(), nullable=False),
+        pa.field("x1", pa.float64()),
+        pa.field("y1", pa.float64()),
+        pa.field("x2", pa.float64()),
+        pa.field("y2", pa.float64()),
+        pa.field("conf", pa.float64()),
+    ]
+)
+
+# ----------------------------------------------------------------------------- pose.parquet
+# RTMPose keypoints for players near touch candidates (COCO-17 order, pixels + score).
+POSE_SCHEMA = pa.schema(
+    [
+        pa.field("frame", pa.int64(), nullable=False),
+        pa.field("player_id", pa.string(), nullable=False),
+        pa.field("keypoints", pa.list_(pa.list_(pa.float64(), 3), 17), nullable=False),
     ]
 )
 

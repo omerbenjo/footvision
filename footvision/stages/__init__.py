@@ -6,6 +6,7 @@ from footvision.pipeline.dag import Stage
 from footvision.stages.ball import BallStage
 from footvision.stages.court import CourtStage
 from footvision.stages.insights import InsightsStage
+from footvision.stages.motion import MotionStage
 from footvision.stages.players import PlayersStage
 from footvision.stages.pose import PoseStage
 from footvision.stages.probe import ProbeStage
@@ -18,6 +19,7 @@ def all_stages() -> list[Stage]:
     return [
         ProbeStage(),
         CourtStage(),
+        MotionStage(),
         BallStage(),
         PlayersStage(),
         PoseStage(),

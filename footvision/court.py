@@ -228,3 +228,82 @@ def calibrate(clicks: CourtClicks, net_height_m: float) -> Calibration:
         camera=cam,
         net_check=check,
     )
+
+
+# ----------------------------------------------------------------------------- per-frame mapping
+class CourtMapper:
+    """Image -> court mapping that follows camera motion.
+
+    `checks` are (frame, A) pairs from the `motion` stage, where A (3x3) maps image
+    coordinates at that frame back to the calibration frame. Frames before the first check,
+    or with A = None (no reliable estimate), use the calibration H unchanged.
+    """
+
+    def __init__(self, cal: Calibration, checks: list[tuple[int, FloatArray | None]] | None = None):
+        self.cal = cal
+        self.h0 = cal.h()
+        pairs = sorted(checks or [], key=lambda c: c[0])
+        self._frames = np.array([f for f, _ in pairs], dtype=np.int64)
+        self._hs = [self.h0 if a is None else self.h0 @ a for _, a in pairs]
+
+    def h_at(self, frame: int) -> FloatArray:
+        if not len(self._frames):
+            return self.h0
+        i = int(np.searchsorted(self._frames, frame, side="right")) - 1
+        return self.h0 if i < 0 else self._hs[i]
+
+    def to_court(self, frames: NDArray[np.int64], pts: FloatArray) -> FloatArray:
+        """Map (N, 2) image points observed at `frames` (N,) to court metres; NaN stays NaN."""
+        pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+        out = np.full_like(pts, np.nan)
+        frames = np.asarray(frames, dtype=np.int64)
+        if not len(pts):
+            return out
+        idx = (
+            np.searchsorted(self._frames, frames, side="right") - 1
+            if len(self._frames)
+            else np.full(len(frames), -1)
+        )
+        ok = np.isfinite(pts).all(axis=1)
+        for i in np.unique(idx):
+            sel = (idx == i) & ok
+            if sel.any():
+                h = self.h0 if i < 0 else self._hs[int(i)]
+                out[sel] = apply_h(h, pts[sel])
+        return out
+
+    def to_court_point(self, frame: int, px: Point) -> Point:
+        x, y = apply_h(self.h_at(frame), np.array([px], dtype=np.float64))[0]
+        return float(x), float(y)
+
+
+def court_polygon_px(cal: Calibration, margin_m: float = 0.0) -> FloatArray:
+    """Court outline (with an outward margin) in calibration-frame image pixels."""
+    s, m = cal.size_m, margin_m
+    pts = np.array([[-m, -m], [s + m, -m], [s + m, 2 * s + m], [-m, 2 * s + m]], dtype=float)
+    return apply_h(cal.h_inv(), pts)
+
+
+def inside_court(xy: FloatArray, size_m: float, margin_m: float = 0.0) -> NDArray[np.bool_]:
+    xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
+    x, y = xy[:, 0], xy[:, 1]
+    return (
+        (x >= -margin_m)
+        & (x <= size_m + margin_m)
+        & (y >= -margin_m)
+        & (y <= 2 * size_m + margin_m)
+    )
+
+
+def _seg_dist(p: FloatArray, a: FloatArray, b: FloatArray) -> FloatArray:
+    ab = b - a
+    t = np.clip(((p - a) @ ab) / float(ab @ ab), 0.0, 1.0)
+    return np.asarray(np.linalg.norm(p - (a + t[:, None] * ab), axis=1), dtype=np.float64)
+
+
+def distance_to_lines(xy: FloatArray, size_m: float) -> FloatArray:
+    """Distance (m) from each court point to the nearest court boundary line segment."""
+    p = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
+    c = court_corners_m(size_m)
+    d = [_seg_dist(p, c[i], c[(i + 1) % 4]) for i in range(4)]
+    return np.asarray(np.min(np.stack(d, axis=1), axis=1), dtype=np.float64)

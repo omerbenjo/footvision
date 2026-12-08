@@ -184,3 +184,59 @@ On this machine `~/Desktop` is synced by iCloud, which sets the macOS `hidden` f
 inside dot-folders such as `.venv`. Python ≥ 3.11.x skips hidden `.pth` files, so the editable
 install disappears. Workaround (local, not in git): real venv in `.venv.nosync/` (ignored by
 iCloud), with `.venv` as a symlink to it. See README → Troubleshooting.
+
+## ADR-0020 — Additive config keys
+The spec's `pipeline.yaml` lists the main thresholds; the algorithm text uses more values
+("after 3 s", "speed spike", "less than 15% apart", "2 m from the net", the 30 cm line rule...).
+Every such value is now an explicit key with the spec's number as default, so the rule "all
+thresholds live in config" holds: `court.motion_*`, `ball.bounce_*`, `players.*` beyond the
+five spec keys, a new `pose` section, `rally.dead_hold_s` / `still_max_speed_px_s` /
+`serve_kick_min_speed_px_s` / `serve_zone_m` / `net_stop_dist_m`, `touches.occlusion_*` /
+`body_part_margin` / `shark_max_net_dist_m` / `violation_min_prob` / `attribution_eps_px`,
+and new `stats` and `insights` sections. Pixel thresholds are expressed at 1080p and scaled by
+`height / 1080`. Keys have defaults, so older court/pipeline files still validate.
+
+## ADR-0021 — Player tracking design
+* **Detector:** RF-DETR COCO checkpoint, `person` class. Default `model_size: medium`: rfdetr
+  1.13 marks `RFDETRBase` deprecated and Medium is the newer, more accurate checkpoint.
+  Weights are fetched by `footvision weights pull` from the URL + md5 that rfdetr publishes,
+  then pinned by sha256 in `weights/manifest.json` like TrackNet. Detection runs every
+  `det_every_frames` (2) frames: about 6 frames/s on the M4 (MPS) for the medium model.
+* **Tracker:** ByteTrack from `trackers` (Roboflow, Apache-2.0). supervision 0.32 no longer
+  ships ByteTrack, so the spec's "ByteTrack from supervision" now lives in this package.
+* **Selection:** spec "keep the 4 longest tracks per rally" is applied without rally
+  boundaries (players runs before rally in the DAG, because bounces need player positions):
+  the longest tracks are kept so that each side holds at most `max_per_side` (2) at once.
+  Shorter overlapping tracks (ball kids, a referee walking through) go to `others.parquet`.
+* **Slots:** A1/A2 are the team that starts on the near (camera) side, B1/B2 the far side. A
+  slot follows its tracks, so a team keeps its letter when the teams change ends. A
+  re-appearing track links to a free slot of the team on its side within `reid_max_gap_s` /
+  `reid_max_dist_m` (spec); tracks starting together are matched jointly by minimum total
+  distance (the spec's Hungarian, solved exactly by brute force on ≤ 4×4). A link with no
+  re-ID evidence is flagged `reid_uncertain` for the review screen.
+* **Names:** the user's name assignment (`manual/players.json`) maps detected slots to names and
+  final slots. It is applied by stats/report, so assigning names never re-runs GPU stages.
+  Previews are written by the full `players` run (first `preview_s` seconds), not by a
+  separate 60-second run: the later full run hits the cache instead of tracking twice.
+* **Privacy:** every detected person who is not a player goes to `others.parquet` and is
+  blurred in clips.
+* **Smoothing:** One-Euro on foot positions in court metres. A position that implies more
+  than `max_speed_mps` is a tracking jump and is dropped. If the jump persists past
+  `interp_max_gap_s`, the filter restarts there.
+* Additive columns in `players.parquet`: `track_id`, `conf`, `interpolated`, `reid_uncertain`.
+
+## ADR-0022 — Pose only around touch candidates; keypoints live in `pose.parquet`
+Spec "Performance" runs pose only in ±10-frame windows around touch candidates. Because of
+that, the `keypoints` column of `players.parquet` stays null. Keypoints are written to
+`pose.parquet` (frame, player_id, keypoints[17×3]) by the `pose` stage. The touch layer is
+split into `candidates` (kinematic candidates: direction or speed change, occlusion gaps),
+then `pose`, then `touches` (keypoint-distance filter, NMS, attribution, body part, types).
+That is the only order that makes the spec's performance rule possible.
+
+## ADR-0023 — Camera-motion stage
+`motion` compares ORB features outside the court (+1.5 m margin) every
+`court.motion_check_every_frames` against the calibration frame. A RANSAC partial-affine
+median shift above `motion_max_shift_px` marks the frame "moved" and stores the
+image→reference transform. `CourtMapper` then maps with `H · A` from that frame on. The first
+moved frame is reported as `needs_recalibration_from` (spec: ask the user to re-calibrate from
+there) and is surfaced by the API status.

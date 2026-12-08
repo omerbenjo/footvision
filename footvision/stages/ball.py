@@ -7,8 +7,9 @@ Spec steps (Ball tracking):
    no blob -> not visible.
 3. Outliers: gravity Kalman filter (upstream `BallTracker`) rejects points whose residual
    exceeds `ball.max_residual_px` (pixels at 1080p, scaled with resolution).
-4. Gap fill (parabola over gaps <= `ball.max_gap_frames`): upstream has none -> TODO stub.
-5. Bounce detection needs player feet (players stage) -> TODO stub.
+4. Gap fill: parabola over gaps <= `ball.max_gap_frames` (upstream has none).
+5. Bounce detection needs player feet, so it runs in the `bounces` stage, which writes the
+   complete spec `ball.parquet` (is_bounce, court_x, court_y).
 
 Upstream pieces reused unchanged: the TrackNet network, `compute_median_bg` and the Kalman
 `BallTracker`. Upstream's inference `build_batch_tensor` is NOT reused: it appends the median
@@ -190,6 +191,7 @@ class FilteredTrack:
     vx: FloatArray  # px / s
     vy: FloatArray
     outlier: NDArray[np.bool_]
+    interpolated: NDArray[np.bool_] | None = None  # filled by `fill_gaps`
 
 
 def kalman_filter(
@@ -254,18 +256,46 @@ def kalman_filter(
     return out
 
 
-def fill_gaps(track: FilteredTrack, max_gap_frames: int) -> FilteredTrack:
-    """TODO(Phase 1): fit a parabola over the points before/after each gap of
-    <= `max_gap_frames` frames and fill it (spec Ball tracking step 4). Upstream has no gap
-    fill, so per the Phase 0 brief this is an identity stub."""
-    return track
+GAP_CONTEXT_POINTS = 4  # visible points used on each side of a gap for the parabola
 
 
-def detect_bounces(df: pd.DataFrame) -> pd.DataFrame:
-    """TODO(Phase 2): flag frames where a positive vertical velocity flips sign next to a
-    player's feet, and set court_x/court_y through H (spec Ball tracking step 5). Needs the
-    players stage, so Phase 0 leaves is_bounce False and court_x/court_y NaN."""
-    return df
+def _runs(mask: NDArray[np.bool_]) -> list[tuple[int, int]]:
+    """[start, end) runs where mask is True."""
+    padded = np.concatenate([[False], mask, [False]]).astype(np.int8)
+    d = np.diff(padded)
+    return list(zip(np.flatnonzero(d == 1).tolist(), np.flatnonzero(d == -1).tolist(), strict=True))
+
+
+def fill_gaps(track: FilteredTrack, max_gap_frames: int, fps: float) -> FilteredTrack:
+    """Spec Ball tracking step 4: a gap of at most `max_gap_frames` frames between visible
+    points is filled with a parabola (x(t), y(t) quadratic) fitted to up to 4 points on each
+    side. Longer gaps stay not visible. Filled frames are flagged `interpolated`."""
+    vis = track.visible.copy()
+    x, y, vx, vy = track.x.copy(), track.y.copy(), track.vx.copy(), track.vy.copy()
+    interp = np.zeros(len(vis), dtype=bool)
+    for a, b in _runs(~track.visible):
+        if a == 0 or b == len(vis) or b - a > max_gap_frames:
+            continue  # leading/trailing gaps have only one side
+        before = np.flatnonzero(track.visible[max(0, a - 2 * max_gap_frames) : a])
+        after = np.flatnonzero(track.visible[b : b + 2 * max_gap_frames])
+        t = np.concatenate(
+            [
+                (max(0, a - 2 * max_gap_frames) + before)[-GAP_CONTEXT_POINTS:],
+                (b + after)[:GAP_CONTEXT_POINTS],
+            ]
+        )
+        if len(t) < 2:
+            continue
+        deg = min(2, len(t) - 1)
+        px = np.polyfit(t, track.x[t], deg)
+        py = np.polyfit(t, track.y[t], deg)
+        gap = np.arange(a, b)
+        x[gap], y[gap] = np.polyval(px, gap), np.polyval(py, gap)
+        vx[gap] = np.polyval(np.polyder(px), gap) * fps
+        vy[gap] = np.polyval(np.polyder(py), gap) * fps
+        vis[gap] = True
+        interp[gap] = True
+    return FilteredTrack(vis, x, y, vx, vy, track.outlier, interp)
 
 
 def build_frame(raw_conf: FloatArray, track: FilteredTrack) -> pd.DataFrame:
@@ -283,6 +313,9 @@ def build_frame(raw_conf: FloatArray, track: FilteredTrack) -> pd.DataFrame:
             "court_y": np.full(n, np.nan),
             "conf": raw_conf,
             "outlier": track.outlier,
+            "interpolated": (
+                track.interpolated if track.interpolated is not None else np.zeros(n, dtype=bool)
+            ),
         }
     )
 
@@ -303,7 +336,7 @@ class BallStage(BaseStage):
     name = "ball"
     inputs = ("probe",)
     config_sections = ("ball",)
-    code_version = "1"
+    code_version = "2"
 
     def run(self, ctx: StageContext) -> Path:
         cfg = ctx.config.ball
@@ -346,8 +379,8 @@ class BallStage(BaseStage):
         track = kalman_filter(
             x_arr, y_arr, probe.fps, probe.height, cfg.max_residual_px, cfg.max_gap_frames
         )
-        track = fill_gaps(track, cfg.max_gap_frames)
-        df = detect_bounces(build_frame(np.asarray(confs), track))
+        track = fill_gaps(track, cfg.max_gap_frames, probe.fps)
+        df = build_frame(np.asarray(confs), track)
         out = write_ball_parquet(df, ctx.out_dir / "ball.parquet")
 
         n = len(df)
@@ -359,6 +392,7 @@ class BallStage(BaseStage):
                 "raw_detections": int(np.isfinite(x_arr).sum()),
                 "visible_after_filter": int(df["visible"].sum()),
                 "outliers_rejected": int(df["outlier"].sum()),
+                "gap_filled": int(df["interpolated"].sum()),
                 "not_visible": int(n - df["visible"].sum()),
                 "device": str(device),
                 "batch_size": batch_size,

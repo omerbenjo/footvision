@@ -17,6 +17,7 @@ dependencies = [
     "typer>=0.12,<1",
     "supervision>=0.25,<1",
     "huggingface_hub>=0.24,<2",
+    "trackers>=2",
 ]
 
 [project.optional-dependencies]
