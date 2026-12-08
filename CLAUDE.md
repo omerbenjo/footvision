@@ -57,6 +57,7 @@ uv run footvision train hard-examples --video data/raw/x.mp4 --out-dir data/hard
 uv run footvision train dataset --spec training/sets/<name>.yaml
 uv run footvision train finetune --dry-run
 uv run footvision train inspect-coco --dir data/roboflow/<name>   # third-party COCO export
+uv run footvision train detector --dir data/roboflow/<name> [--limit 40 --epochs 1]  # RF-DETR one-class fine-tune (`train` extra)
 
 # infra / API / worker
 cp .env.example .env && docker compose up -d

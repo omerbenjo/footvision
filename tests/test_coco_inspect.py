@@ -208,3 +208,27 @@ def test_player_recall() -> None:
     assert r["extra_detections_per_frame"] == 1.0
     assert recall([frame], 0.6)["extra_detections_per_frame"] == 0.0
     assert iou_matrix((), xyxy).shape == (0, 2)
+
+
+def test_merge_classes(export: Path, tmp_path: Path) -> None:
+    from footvision.training.detector import DetectorTraining, merge_classes
+
+    dst = tmp_path / "merged"
+    summary = merge_classes(export, dst, "ball", limit=5)
+    assert summary == {
+        "train": {"images": 5, "boxes": 5},
+        "valid": {"images": 1, "boxes": 1},
+        "test": {"images": 1, "boxes": 0},
+    }
+    data = json.loads((dst / "train" / "_annotations.coco.json").read_text())
+    assert [c["name"] for c in data["categories"]] == ["balls", "ball"]
+    assert {a["category_id"] for a in data["annotations"]} == {1}
+    first = dst / "train" / data["images"][0]["file_name"]
+    assert first.is_symlink() and first.resolve().is_file()
+    assert merge_classes(export, tmp_path / "none", "x", keep={"other"})["train"]["boxes"] == 0
+    with pytest.raises(FileNotFoundError):
+        merge_classes(tmp_path / "missing", tmp_path / "out", "x")
+    spec = DetectorTraining("nano", Path("w.pth"), dst, tmp_path / "run", device="mps")
+    kw = spec.train_kwargs()
+    assert kw["dataset_dir"] == str(dst) and kw["device"] == "mps" and kw["tensorboard"] is False
+    assert "device" not in DetectorTraining("nano", Path("w.pth"), dst, dst).train_kwargs()

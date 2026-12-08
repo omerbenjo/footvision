@@ -515,6 +515,54 @@ def train_inspect_coco(
     typer.echo(text)
 
 
+@train_app.command("detector")
+def train_detector(
+    dir: Annotated[
+        Path, typer.Option("--dir", exists=True, file_okay=False, help="Roboflow COCO export.")
+    ],
+    class_name: Annotated[str, typer.Option(help="The single class to train.")] = "player",
+    keep: Annotated[str, typer.Option(help="Comma-separated source classes; empty = all.")] = "",
+    work_dir: Annotated[Path, typer.Option(help="Merged one-class dataset.")] = Path(
+        "data/training/players"
+    ),
+    output_dir: Annotated[Path, typer.Option()] = Path("runs/rfdetr_players"),
+    model_size: Annotated[str, typer.Option(help="RF-DETR size (COCO checkpoint).")] = "medium",
+    epochs: Annotated[int, typer.Option(min=1)] = 20,
+    batch_size: Annotated[int, typer.Option(min=1)] = 4,
+    grad_accum_steps: Annotated[int, typer.Option(min=1)] = 4,
+    lr: float = 1e-4,
+    device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
+    limit: Annotated[int | None, typer.Option(min=1, help="Images per split (smoke run).")] = None,
+    dry_run: Annotated[bool, typer.Option(help="Build the dataset and print the config.")] = False,
+) -> None:
+    """Fine-tune RF-DETR on a COCO export merged into one class (e.g. players only)."""
+    import shutil
+
+    from footvision.paths import weights_dir
+    from footvision.training.detector import DetectorTraining, merge_classes, train
+    from footvision.weights import RFDETR_SOURCES, verified_path
+
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    summary = merge_classes(
+        dir, work_dir, class_name, {k for k in keep.split(",") if k} or None, limit
+    )
+    spec = DetectorTraining(
+        model_size=model_size,
+        weights=verified_path(weights_dir() / RFDETR_SOURCES[model_size].filename),
+        dataset_dir=work_dir,
+        output_dir=output_dir,
+        epochs=epochs,
+        batch_size=batch_size,
+        grad_accum_steps=grad_accum_steps,
+        lr=lr,
+        device=device,
+    )
+    typer.echo(json.dumps({"dataset": summary, "train": spec.train_kwargs()}, indent=2))
+    if not dry_run:
+        train(spec)
+
+
 @train_app.command("hard-examples")
 def train_hard_examples(
     video: VideoOpt,

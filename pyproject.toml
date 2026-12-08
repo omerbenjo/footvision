@@ -42,6 +42,9 @@ api = [
 llm = [
     "anthropic>=1",
 ]
+train = [
+    "rfdetr[train]>=1.13",
+]
 
 [project.scripts]
 footvision = "footvision.cli:app"

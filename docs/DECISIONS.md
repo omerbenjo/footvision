@@ -481,6 +481,18 @@ published model is YOLOv8s (Ultralytics, AGPL), which we do not use. The data ca
   * there are 6.1 extra detections per frame, which the court filter has to remove.
 * **Attribution:** CC BY needs credit to the dataset authors on any derived weights.
 
+**Player-only detector:** `footvision train detector` turns the beach volleyball export into a
+one-class `player` set (symlinked images under `data/training/players/`) and fine-tunes
+RF-DETR with its own trainer, the `train` extra (`rfdetr[train]`).
+* **Licences:** the added packages are Apache-2.0, MIT or BSD. `roboflow` caps
+  `typer<0.26`, so typer resolves to 0.25.
+* **Goal:** keep referees, crew and crowd out of the detector, instead of only out of the
+  court filter, and lift recall on the far team.
+* **Speed:** the smoke run on MPS (40 images, 1 epoch) works at about 2 s per image, or
+  about 3.4 h per full epoch. Real runs need a GPU.
+* **Test split:** the export's test split is never trained on. It gives the comparison with
+  the zero-shot numbers above.
+
 **Consequence:**
 * These broadcast datasets can add variety to detector training. They do not replace the
   test set filmed at the product angle (ADR on eval data).
