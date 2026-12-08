@@ -329,3 +329,30 @@ there) and is surfaced by the API status.
 * **Report:** `report.json` (for the web app) and a self-contained `report.html` (RTL for
   Hebrew). The HTML holds the score, insights with clips, per-player tables, and an SVG court
   with serve and attack landings. All user text is HTML-escaped.
+
+## ADR-0027 — Evals and Phase 1 training tooling
+* **Eval formats:** small CSVs per manifest entry (`rallies`, `touches`, `players`,
+  `court_points`; see `eval/README.md`). Predictions come from `outputs/<video_id>/` or an
+  explicit `run_dir`.
+* **Rally IoU:** each annotated rally is scored against its best-overlapping prediction. An
+  unmatched annotated rally scores 0.
+* **Touches:** optimal one-to-one matching within ±3 frames (Hungarian). Attribution,
+  body-part and type accuracy are computed over the matched touches.
+* **ID switches:** CLEAR-MOT style, counted inside rallies only, using Hungarian IoU matching
+  (≥ 0.5) per frame. The predicted id is the slot (A1..B2), because a partner slot swap
+  corrupts stats even when the underlying track id is stable. Memory resets at each rally.
+* **Court error:** image points mapped through the calibration and camera-motion mapper,
+  compared with surveyed positions on the sand.
+* **Training data:**
+  * Pre-annotation exports interpolated and outlier points as "not visible", so the annotator
+    confirms them rather than inheriting them.
+  * Hard examples are windows inside rallies, ranked by the share of missing,
+    low-confidence, interpolated or outlier detections.
+  * Clips are cut with OpenCV frame numbering, the same numbering as `ball.parquet`, so the
+    pre-filled CSVs line up. A `.source.json` sidecar names the source video.
+* **Test-set guard:** checks path and content fingerprint, follows clip sidecars, and runs
+  again at fine-tune time on the fingerprints stored in `dataset.json`.
+* **Fine-tune:** the upstream script (WBCE loss) runs unmodified, launched as a subprocess
+  on the GPU machine. The starting checkpoint must pass the weights-manifest sha256 check
+  before the script loads it. The upstream script loads it with `torch.load(...,
+  weights_only=False)`, which is acceptable only for that pinned, verified file.

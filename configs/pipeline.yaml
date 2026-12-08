@@ -79,6 +79,12 @@ touches:
   keypoint_min_conf: 0.3
   foot_extension: 0.15
   body_part_frames: 2
+training:
+  hard_window_s: 4.0
+  hard_low_conf: 0.5
+  hard_min_score: 0.25
+  hard_max_clips: 20
+  min_visible_frames: 10
 stats:
   line_uncertain_m: 0.30
   heatmap_cell_m: 0.5

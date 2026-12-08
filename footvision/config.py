@@ -138,6 +138,16 @@ class TouchesConfig(_Section):
         return self
 
 
+class TrainingConfig(_Section):
+    """Phase 1 data tooling (hard examples, dataset builder)."""
+
+    hard_window_s: float = Field(default=4.0, gt=0.0)  # length of a clip to annotate
+    hard_low_conf: float = Field(default=0.5, ge=0.0, le=1.0)  # detections below are "hard"
+    hard_min_score: float = Field(default=0.25, ge=0.0, le=1.0)  # share of hard frames
+    hard_max_clips: int = Field(default=20, ge=1)
+    min_visible_frames: int = Field(default=10, ge=0)  # skip clips with fewer labelled balls
+
+
 class StatsConfig(_Section):
     line_uncertain_m: float = Field(default=0.30, ge=0.0)  # spec: within 30 cm of a line
     heatmap_cell_m: float = Field(default=0.5, gt=0.0)
@@ -173,6 +183,7 @@ class PipelineConfig(_Section):
     pose: PoseConfig = PoseConfig()
     rally: RallyConfig
     touches: TouchesConfig
+    training: TrainingConfig = TrainingConfig()
     stats: StatsConfig = StatsConfig()
     insights: InsightsConfig = InsightsConfig()
 

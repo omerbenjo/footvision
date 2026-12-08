@@ -17,9 +17,11 @@ app = typer.Typer(help="FootVision: footvolley match analysis.", no_args_is_help
 weights_app = typer.Typer(help="Model weights.", no_args_is_help=True)
 eval_app = typer.Typer(help="Evaluation harness (test set in eval/manifest.yaml).")
 court_app = typer.Typer(help="Court calibration.", no_args_is_help=True)
+train_app = typer.Typer(help="Phase 1 data and training tools.", no_args_is_help=True)
 app.add_typer(weights_app, name="weights")
 app.add_typer(eval_app, name="eval")
 app.add_typer(court_app, name="court")
+app.add_typer(train_app, name="train")
 
 VideoOpt = Annotated[
     Path, typer.Option("--video", "-v", exists=True, dir_okay=False, help="Input video.")
@@ -330,6 +332,135 @@ def eval_players_cmd(
     from footvision.pipeline.version import pipeline_version
 
     _print_eval(eval_players(manifest, pipeline_version(_config(config, None)), results_dir))
+
+
+# ----------------------------------------------------------------------------- train
+ManifestDefault = Path("eval/manifest.yaml")
+
+
+def _run_dir(video: Path) -> Path:
+    from footvision.video import video_ref
+
+    return outputs_dir() / video_ref(video).video_id
+
+
+@train_app.command("export-ball")
+def train_export_ball(
+    video: VideoOpt,
+    out: Annotated[Path, typer.Option(help="CSV to write.")],
+    start: Annotated[int, typer.Option(min=0)] = 0,
+    stop: Annotated[int | None, typer.Option(min=1)] = None,
+) -> None:
+    """Pre-annotation: the current ball track as a TrackNet CSV (Frame,Visibility,X,Y)."""
+    from footvision.stages.ball import read_ball_parquet
+    from footvision.training.preannotate import ball_to_tracknet, write_tracknet_csv
+
+    path = _run_dir(video) / "ball" / "ball.parquet"
+    if not path.is_file():
+        raise typer.BadParameter(f"no {path}: run `footvision run --stage ball` first")
+    df = ball_to_tracknet(read_ball_parquet(path), start, stop)
+    write_tracknet_csv(df, out)
+    typer.echo(f"{out}: {len(df)} frames, {int(df['Visibility'].sum())} with a ball")
+
+
+@train_app.command("hard-examples")
+def train_hard_examples(
+    video: VideoOpt,
+    out_dir: Annotated[Path, typer.Option(help="Output folder (clips/ + hard_examples.json).")],
+    config: ConfigOpt = None,
+    manifest: ManifestOpt = ManifestDefault,
+    cut: Annotated[bool, typer.Option(help="Cut the clips (needs ffmpeg).")] = True,
+) -> None:
+    """Rank windows where the ball model struggles; cut them with pre-filled CSVs."""
+    from footvision.evaluation.manifest import load_manifest, resolve_relative
+    from footvision.paths import project_root
+    from footvision.stages.ball import read_ball_parquet
+    from footvision.stages.probe import load_probe
+    from footvision.training.guard import check_training_video
+    from footvision.training.hard_examples import extract
+    from footvision.video import video_ref
+
+    base = project_root()
+    check_training_video(video, load_manifest(resolve_relative(base, manifest)), base)
+    ref = video_ref(video)
+    run = outputs_dir() / ref.video_id
+    ball_path = run / "ball" / "ball.parquet"
+    if not ball_path.is_file():
+        raise typer.BadParameter(f"no {ball_path}: run `footvision run --stage ball` first")
+    probe = load_probe(run / "probe" / "probe.json")
+    rallies_path = run / "rally" / "rallies.json"
+    spans = (
+        [
+            (r["start_frame"], r["end_frame"])
+            for r in json.loads(rallies_path.read_text())["rallies"]
+        ]
+        if rallies_path.is_file()
+        else [(0, probe.n_frames - 1)]
+    )
+    summary = extract(
+        ref, read_ball_parquet(ball_path), spans, probe.fps, _config(config, None).training,
+        out_dir, cut=cut,
+    )  # fmt: skip
+    typer.echo(f"{len(summary['clips'])} clips -> {out_dir}")
+
+
+@train_app.command("dataset")
+def train_dataset(
+    spec: Annotated[Path, typer.Option(exists=True, help="Training set YAML.")],
+    out_dir: Annotated[Path, typer.Option(help="Dataset root (TrackNet layout).")] = Path(
+        "data/tracknet_training"
+    ),
+    config: ConfigOpt = None,
+    manifest: ManifestOpt = ManifestDefault,
+    frames: Annotated[bool, typer.Option(help="Extract PNG frames.")] = True,
+) -> None:
+    """Build the TrackNet training layout; refuses any test-set video (path or content)."""
+    from footvision.evaluation.manifest import load_manifest, resolve_relative
+    from footvision.paths import project_root
+    from footvision.training.dataset import build_dataset, load_spec
+
+    base = project_root()
+    meta = build_dataset(
+        load_spec(spec), out_dir, load_manifest(resolve_relative(base, manifest)), base,
+        _config(config, None).training, extract_frames=frames,
+    )  # fmt: skip
+    used = [v for v in meta["videos"] if "rally_id" in v]
+    typer.echo(f"{len(used)} clips ({len(meta['videos']) - len(used)} skipped) -> {out_dir}")
+
+
+@train_app.command("finetune")
+def train_finetune(
+    dataset_dir: Annotated[Path, typer.Option(help="Built dataset root.")] = Path(
+        "data/tracknet_training"
+    ),
+    pretrained: Annotated[Path, typer.Option(help="Starting checkpoint.")] = Path(
+        "weights/tracknet_best.pt"
+    ),
+    save_dir: Annotated[Path, typer.Option()] = Path("runs/tracknet_footvolley"),
+    epochs: Annotated[int, typer.Option(min=1)] = 30,
+    batch_size: Annotated[int, typer.Option(min=1)] = 10,
+    lr: float = 1e-4,
+    val_rallies: Annotated[int, typer.Option(min=0)] = 0,
+    fast: Annotated[bool, typer.Option(help="Use preprocessed .npz data.")] = False,
+    manifest: ManifestOpt = ManifestDefault,
+    dry_run: Annotated[bool, typer.Option(help="Print the command only.")] = False,
+) -> None:
+    """Fine-tune TrackNetV3 (upstream script, WBCE) on a GPU machine."""
+    import subprocess
+
+    from footvision.evaluation.manifest import load_manifest, resolve_relative
+    from footvision.paths import project_root
+    from footvision.training.finetune import FinetuneArgs, check_dataset, command
+
+    base = project_root()
+    n = check_dataset(dataset_dir, load_manifest(resolve_relative(base, manifest)), base)
+    cmd = command(
+        FinetuneArgs(dataset_dir, pretrained, save_dir, epochs, batch_size, lr, val_rallies, fast)
+    )
+    typer.echo(f"{n} training clips pass the test-set guard")
+    typer.echo(" ".join(cmd))
+    if not dry_run:
+        raise typer.Exit(subprocess.run(cmd, check=False).returncode)
 
 
 if __name__ == "__main__":
