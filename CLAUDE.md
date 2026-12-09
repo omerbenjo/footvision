@@ -35,6 +35,7 @@ Spec: `docs/SPEC.pdf` (authoritative) / `docs/SPEC.md` (extraction). Decisions a
 git submodule update --init --recursive
 uv sync --all-extras                 # or: uv sync --extra api   (no RF-DETR / RTMPose)
 uv run footvision weights pull       # weights/ + weights/manifest.json (sha256 checked at load)
+# + weights/players_ft/rfdetr-medium-players.pth (fine-tuned, not pulled; ADR-0030)
 
 # run
 uv run footvision court calibrate --video data/raw/x.mp4          # click tool (or --corners/--net)

@@ -497,3 +497,37 @@ RF-DETR with its own trainer, the `train` extra (`rfdetr[train]`).
 * These broadcast datasets can add variety to detector training. They do not replace the
   test set filmed at the product angle (ADR on eval data).
 * Thresholds live under `training.coco_*` in `configs/pipeline.yaml`.
+
+## ADR-0030 — Players stage uses the fine-tuned player detector
+
+**Context:** ADR-0029 trained RF-DETR medium on the beach volleyball export (CC BY 4.0) as one
+`player` class. The run used `training/colab/train_players_rfdetr.ipynb` on a Colab T4 for 10
+epochs, with batch 4 × 4 accumulation and lr 1e-4. The best checkpoint is
+`checkpoint_best_total.pth` (sha256 `f23d4015…`). On the valid split it reached F1 0.99 after
+the first epoch. mAP50-95 rose from 0.76 to 0.81 by epoch 9.
+
+**Result on the 517 test originals** (never trained on), IoU ≥ 0.5, `eval coco-players`:
+
+| threshold | model | recall | far team | near team | all 4 found | extra / frame |
+|---|---|---|---|---|---|---|
+| 0.4 | COCO person (before) | 0.967 | 0.954 | 0.980 | 88.4% | 6.10 |
+| 0.4 | fine-tuned player | 0.989 | 0.986 | 0.991 | 95.7% | 0.06 |
+| 0.2 | COCO person (before) | 0.979 | 0.974 | 0.983 | 92.5% | 10.68 |
+| 0.2 | fine-tuned player | 0.993 | 0.991 | 0.994 | 97.1% | 0.12 |
+
+**Decision:** the players stage loads the fine-tuned checkpoint.
+* **Config:** `players.weights_file` (under `weights/`), `players.weights_sha256` and
+  `players.class_name: player`. The stage refuses a file whose sha256 differs. Setting the
+  first two to null and `class_name` to `person` returns to the COCO checkpoint from
+  `weights pull`.
+* **Classes:** a fine-tuned checkpoint predicts the index into its own `class_names`
+  (`player` = 0). A COCO checkpoint predicts COCO ids (`person` = 1).
+* **Threshold:** `det_conf` stays 0.4.
+* **Loading:** checkpoints load with weights-only unpickling (rfdetr's default).
+
+**Limits:**
+* The test frames come from the same export as the training frames: same broadcasts and the
+  same labelling rules. Footvolley footage at the product angle has not been checked yet.
+* The file is not in `weights pull`. Each machine needs a copy at
+  `weights/players_ft/rfdetr-medium-players.pth`.
+* Shared weights must credit the dataset (CC BY 4.0, masters-jzkco).

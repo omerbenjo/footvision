@@ -82,6 +82,16 @@ class PlayersConfig(_Section):
     one_euro_beta: float = Field(default=0.05, ge=0.0)
     one_euro_d_cutoff: float = Field(default=1.0, gt=0.0)
     preview_s: float = Field(default=60.0, gt=0.0)  # name assignment from the first minute
+    # Additive (ADR-0030): fine-tuned checkpoint under weights/, pinned by sha256; None = COCO.
+    weights_file: str | None = None
+    weights_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    class_name: str = "person"  # class kept from the detector's output
+
+    @model_validator(mode="after")
+    def _check_weights(self) -> PlayersConfig:
+        if (self.weights_file is None) != (self.weights_sha256 is None):
+            raise ValueError("players.weights_file and players.weights_sha256 go together")
+        return self
 
 
 class PoseConfig(_Section):

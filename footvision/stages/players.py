@@ -51,7 +51,7 @@ from footvision.stages.base import BaseStage, write_json
 from footvision.stages.common import load_mapper
 from footvision.stages.probe import load_probe
 from footvision.video import read_frame
-from footvision.weights import RFDETR_SOURCES, verified_path
+from footvision.weights import RFDETR_SOURCES, pinned_path, verified_path
 
 PREVIEW_PAD = 0.15  # crop padding around the bbox, as a fraction of its size
 
@@ -227,6 +227,15 @@ def summary(res: TrackingResult, fps: float) -> dict[str, Any]:
     }
 
 
+def detector_weights(cfg: PlayersConfig, verify: bool = True) -> Path:
+    """The fine-tuned checkpoint pinned in the config, else the COCO one from the manifest."""
+    if cfg.weights_file is None or cfg.weights_sha256 is None:
+        path = weights_dir() / RFDETR_SOURCES[cfg.model_size].filename
+        return verified_path(path) if verify else path
+    path = weights_dir() / cfg.weights_file
+    return pinned_path(path, cfg.weights_sha256) if verify else path
+
+
 class PlayersStage(BaseStage):
     name = "players"
     inputs = ("probe", "court", "motion")
@@ -235,7 +244,7 @@ class PlayersStage(BaseStage):
     phase = 2
 
     def external_inputs(self, ctx: StageContext) -> list[Path]:
-        return [weights_dir() / RFDETR_SOURCES[ctx.config.players.model_size].filename]
+        return [detector_weights(ctx.config.players, verify=False)]
 
     def run(self, ctx: StageContext) -> Path:
         from footvision.stages.ball import pick_device
@@ -243,9 +252,12 @@ class PlayersStage(BaseStage):
         cfg = ctx.config.players
         probe = load_probe(ctx.inputs["probe"])
         mapper = load_mapper(ctx.inputs["court"], ctx.inputs.get("motion"))
-        weights = verified_path(weights_dir() / RFDETR_SOURCES[cfg.model_size].filename)
         detector = RFDETRDetector(
-            cfg.model_size, weights, str(pick_device(ctx.options.get("device"))), cfg.det_conf
+            cfg.model_size,
+            detector_weights(cfg),
+            str(pick_device(ctx.options.get("device"))),
+            cfg.det_conf,
+            class_name=cfg.class_name,
         )
         dets = detect_video(ctx.video.path, detector, cfg.det_every_frames, cfg.det_batch_size)
         res = track_players(dets, mapper, ctx.config.court.size_m, probe.fps, cfg)

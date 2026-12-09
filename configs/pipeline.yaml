@@ -47,6 +47,11 @@ players:
   one_euro_beta: 0.05
   one_euro_d_cutoff: 1.0
   preview_s: 60
+  # ADR-0030: RF-DETR medium fine-tuned on one `player` class (Colab, 10 epochs). Not in
+  # `weights pull`: put it at this path. Set all three back to null/null/person for COCO.
+  weights_file: players_ft/rfdetr-medium-players.pth
+  weights_sha256: f23d40156d80e7dc1901f4b98f99213c2fa1653863bd0a776e9df6c178e8bb2d
+  class_name: player
 pose:
   window_frames: 10
   model: rtmpose-m

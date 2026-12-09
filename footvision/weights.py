@@ -251,3 +251,15 @@ def verified_path(path: Path) -> Path:
             f"sha256 mismatch for {path}: manifest {entry.sha256[:12]}..., file {actual[:12]}..."
         )
     return path
+
+
+def pinned_path(path: Path, sha256: str) -> Path:
+    """Return `path` if its sha256 equals `sha256` (a local checkpoint pinned in the config)."""
+    if not path.is_file():
+        raise WeightsError(f"weights not found: {path}")
+    actual = sha256_file(path)
+    if actual != sha256:
+        raise WeightsError(
+            f"sha256 mismatch for {path}: config {sha256[:12]}..., file {actual[:12]}..."
+        )
+    return path

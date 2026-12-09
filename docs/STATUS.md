@@ -42,7 +42,7 @@ still slow:
 | Court calibration (4 corners, 2 net tops, 8/8.5/9 m, overlay, net check ≤ 30 cm) | done (CLI tool + web) |
 | Camera moved: ask to re-calibrate from that frame | detected and compensated (affine). API and web show the frame. Re-clicking replaces the single calibration rather than adding a second segment (ADR-0028) |
 | Ball: TrackNetV3 plus gravity Kalman | done (upstream weights). The fine-tune needs footvolley annotations |
-| Players: detection, tracking, slots, re-id, heatmaps | done (RF-DETR + ByteTrack, Apache-2.0; no Ultralytics/AGPL) |
+| Players: detection, tracking, slots, re-id, heatmaps | done (RF-DETR fine-tuned on one `player` class, ADR-0030, + ByteTrack, Apache-2.0; no Ultralytics/AGPL) |
 | Bystander blur in clips | done |
 | Bounces and landing at ball height | done |
 | Rally FSM with SERVE_READY and end reasons; landing within 30 cm of a line is uncertain | done |
