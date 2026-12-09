@@ -612,6 +612,71 @@ def broadcast_shots(
     )
 
 
+@broadcast_app.command("detect")
+def broadcast_detect(
+    video: VideoOpt,
+    broadcast: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, help="configs/broadcast/<name>.yaml")
+    ],
+    only: Annotated[str, typer.Option(help="Points to run, e.g. '1-3,2-10'; empty = all.")] = "",
+    device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
+    config: ConfigOpt = None,
+) -> None:
+    """Players and ball on each point's live footage (ADR-0037); run after `broadcast shots`.
+    Points already done are skipped, so the run can stop and resume."""
+    import time
+
+    from footvision.broadcast.detect import detect_frames, point_file
+    from footvision.broadcast.frames import sample_frames
+    from footvision.config import load_broadcast_file
+    from footvision.paths import weights_dir
+    from footvision.players.detect import RFDETRDetector
+    from footvision.stages.ball import pick_device
+    from footvision.stages.players import detector_weights
+    from footvision.video import video_ref
+    from footvision.weights import pinned_path
+
+    pipeline = _config(config, None)
+    cfg = pipeline.broadcast
+    layout = load_broadcast_file(broadcast)
+    base = outputs_dir() / video_ref(video).video_id / "broadcast"
+    report = json.loads((base / "points.json").read_text(encoding="utf-8"))
+    if not any("live" in p for p in report["points"]):
+        raise typer.BadParameter("run `broadcast shots` first: points.json has no live stretches")
+    wanted = {s.strip() for s in only.split(",") if s.strip()}
+    dev = str(pick_device(device))
+    pcfg = pipeline.players
+    fine_tuned = pcfg.weights_file is not None
+    players = RFDETRDetector(
+        pcfg.model_size,
+        detector_weights(pcfg),
+        dev,
+        cfg.detect_player_conf,
+        pcfg.class_name,
+        fine_tuned,
+    )
+    ball_path = pinned_path(weights_dir() / cfg.ball_weights_file, cfg.ball_weights_sha256)
+    ball = RFDETRDetector("medium", ball_path, dev, cfg.detect_ball_conf, "ball", True)
+    out_dir = base / "detections"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    w, h = layout.frame_size
+    for p in report["points"]:
+        key = f"{p['set_no']}-{p['number']}"
+        path = point_file(out_dir, p)
+        if (wanted and key not in wanted) or (not wanted and path.is_file()) or not p["live"]:
+            continue
+        t0 = time.time()
+        frames: list[dict[str, object]] = []
+        for a, b in p["live"]:
+            src = sample_frames(video, cfg.detect_fps, (w, h), float(a), float(b - a))
+            frames += detect_frames(src, players, ball, layout.masks, (1.0, 1.0), cfg.detect_batch,
+                                    (cfg.detect_top_players, cfg.detect_top_balls))  # fmt: skip
+        doc = {"point": key, "fps": cfg.detect_fps, "frame_size": [w, h], "live": p["live"],
+               "frames": frames}  # fmt: skip
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        typer.echo(f"{key}: {len(frames)} frames in {time.time() - t0:.0f}s", err=False)
+
+
 # ----------------------------------------------------------------------------- train
 ManifestDefault = Path("eval/manifest.yaml")
 

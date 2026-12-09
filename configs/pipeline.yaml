@@ -151,5 +151,13 @@ broadcast:                  # TV broadcasts (ADR-0032); the screen layout is con
   shot_cv_folds: 5
   shot_max_gap_s: 2
   shot_min_s: 3
+  detect_fps: 10              # players + ball on live main-camera footage (ADR-0037)
+  detect_player_conf: 0.3
+  detect_ball_conf: 0.1
+  detect_batch: 8
+  detect_top_players: 12
+  detect_top_balls: 5
+  ball_weights_file: ball_ft/rfdetr-medium-ball.pth
+  ball_weights_sha256: 125b7117c9d6f527e0d69a372c6308c8b5626c98e7843d72a6e1bc438d248dcf
   overlay_red_min: 140        # a video player's red progress bar over the board is ignored
   overlay_red_margin: 60

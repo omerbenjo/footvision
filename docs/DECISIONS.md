@@ -791,3 +791,26 @@ from the main side camera. The wipe-based windows (ADR-0034) missed rallies:
 * **Live cuts to other cameras:** these are lost to the analysis.
 * **One classifier per broadcast source:** another broadcast needs its own labels (about
   200 seconds).
+
+## ADR-0037 — Players and ball on live footage (automatic tagging, step 2)
+
+**Decision:** `broadcast detect` runs the fine-tuned player detector (ADR-0030) and the ball
+detector (ADR-0035) on each point's live stretches.
+* **Input:** 10 frames a second from the 1080p original, with the layout's overlay boxes
+  blacked out.
+* **Kept:** up to 12 player boxes (conf ≥ 0.3) and 5 ball boxes (conf ≥ 0.1) per frame.
+* **Output:** one JSON file per point under `outputs/<id>/broadcast/detections/`. Points
+  already done are skipped, so the run can resume.
+* **Cost:** about 0.31 s per frame on MPS for both models: 1,221 live seconds, about an hour.
+
+**First look (point 1-3):**
+* **Players:** the main camera follows the ball and often shows one half, so 2–3 players are
+  in frame. The referee by the near post is detected as a player.
+* **Ball:** the ball detector fires on the blacked-out logo box (conf about 0.8) and on round
+  shapes in the crowd. Filtering happens in tracking: boxes inside a mask are dropped, and so
+  are boxes that do not move.
+
+**Court geometry is the next blocker.** court keypoints v4 is filmed from the same kind of
+camera position as our broadcast (at the net line, behind the near post, referee in
+front), but by day. The full Colab run is needed before zones and the 1.5 m rule can be
+measured.

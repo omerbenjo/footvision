@@ -231,6 +231,18 @@ class BroadcastConfig(_Section):
     shot_cv_folds: int = Field(default=5, ge=2)  # contiguous blocks for the label check
     shot_max_gap_s: int = Field(default=2, ge=0)  # bridge shorter non-main gaps in a stretch
     shot_min_s: int = Field(default=3, ge=1)  # shorter live stretches are dropped
+    # Detections on live footage (ADR-0037)
+    detect_fps: float = Field(default=10.0, gt=0.0)
+    detect_player_conf: float = Field(default=0.3, gt=0.0, le=1.0)
+    detect_ball_conf: float = Field(default=0.1, gt=0.0, le=1.0)
+    detect_batch: int = Field(default=8, ge=1)
+    detect_top_players: int = Field(default=12, ge=1)  # boxes kept per frame
+    detect_top_balls: int = Field(default=5, ge=1)
+    ball_weights_file: str = "ball_ft/rfdetr-medium-ball.pth"  # under weights/, ADR-0035
+    ball_weights_sha256: str = Field(
+        default="125b7117c9d6f527e0d69a372c6308c8b5626c98e7843d72a6e1bc438d248dcf",
+        pattern=r"^[0-9a-f]{64}$",
+    )
 
 
 class PipelineConfig(_Section):
