@@ -1,6 +1,7 @@
 // Dev-server only: serves local analysis results to the #/local screens, with no API, login
 // or Docker. Reads outputs/<id>/broadcast/points.json, streams the match video it names
-// (only from the project's data/ folder) and stores review marks next to the results.
+// (only from the project's data/ folder) and stores review marks and attack tags next to
+// the results (review.json, tags.json).
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -89,8 +90,8 @@ export function localData(root: string): Plugin {
             }
             return streamVideo(req, res, video);
           }
-          if (what === "review") {
-            const file = path.join(outputs, id, "broadcast", "review.json");
+          if (what === "review" || what === "tags") {
+            const file = path.join(outputs, id, "broadcast", `${what}.json`);
             if (req.method === "PUT") {
               const body = JSON.parse(await readBody(req));
               fs.writeFileSync(file, JSON.stringify(body, null, 2), "utf8");

@@ -713,3 +713,46 @@ dev-only and needs no API or login. It shows:
 * the score;
 * every point on the video;
 * the user's right/wrong marks, written to `outputs/<id>/broadcast/review.json`.
+
+## ADR-0035 — Manual attack tags per point; ball detector result
+
+**Context:** automatic attack detection needs the main-camera shots, player tracks, the court
+and the ball, and none of these is ready for broadcasts yet. The user wants the per-player
+attack report now, and chose manual tagging in the local viewer while the automatic pipeline
+goes on. The tags also serve as ground truth for it later.
+
+**Decision:** the local match page has a tag panel under each point.
+* **Players:** 4 players, split from the team names ("A e B"); names can be edited.
+* **Each attack:** a player and an outcome. The outcome is one of:
+  * a zone 1–6 on a mini court (rows 4-5-6 deep, 1-2-3 short; columns line / middle / cross);
+  * out or net;
+  * a free ball;
+  * a shark attack with its landing zone.
+  A "dug" flag marks attacks the defender touched (the zone is where they touched it).
+* **Every attack counts**, including attacks that were dug and the rally went on (the user's
+  rule). A point holds any number of attacks, in order.
+* **Net fouls** (signalled by the referee) are one optional player per point.
+* **Storage:** `outputs/<id>/broadcast/tags.json` (gitignored), via the dev-only `/local-data`
+  middleware.
+* **Summary (`web/src/lib/tags.ts`, `summarise`):** per player, the count per zone, out, net,
+  free ball, shark and net fouls. Percentages are of the player's attacks (zones, out and net).
+  The assumptions below are stated on the page and wait for the user's confirmation:
+  * an attack "won the point" when it is the last tagged action of the point and the
+    attacker's team won the point on the scoreboard;
+  * shark and free ball are not in the percentage base.
+
+**Ball detector (ADR-0031 result):** RF-DETR medium fine-tuned on Colab, 16 epochs (sha256
+`125b7117…`, kept at `weights/ball_ft/rfdetr-medium-ball.pth`, not in `weights pull`). It
+credits footvolley-ball-detector v3 (MIT). `eval coco-ball`, 10 px rule:
+
+| split | frames | COCO sports ball (before) | fine-tuned, threshold 0.2 |
+|---|---|---|---|
+| test | 116 | F1 0.684 (P 0.628, R 0.750) | F1 0.957 (P 0.957, R 0.957) |
+| valid | 193 | F1 0.749 | F1 0.938 |
+
+The test score is above the spec target of 0.85.
+* **Limit:** the test frames come from the same export as the training frames, so the same
+  cameras and labelling rules. Broadcast footage has not been checked.
+* **Open:** the ball stage is still TrackNetV3. Whether to use this detector as a second
+  source or for pre-annotation is still open.
+

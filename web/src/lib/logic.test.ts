@@ -4,6 +4,7 @@ import { addClick, complete, emptyClicks, nextLabel, toImagePx, toRequest, undoC
 import { toSvg, viewBox } from "./court";
 import { clock } from "./labels";
 import { fmtTime, playWindow, sets, teamNames, type LocalPoint } from "./local";
+import { defaultPlayers, summarise, taggedCount, type Tags } from "./tags";
 import { parse, screenFor } from "./route";
 import { slices, uploadParts } from "./upload";
 import { consentProblems } from "../screens/Upload";
@@ -133,5 +134,39 @@ describe("local broadcast results", () => {
     expect(teamNames({ broadcast: "b", points: [], flagged: 0, teams: ["A", "B"] })).toEqual(["A", "B"]);
     expect(fmtTime(605.4)).toBe("10:05");
     expect(fmtTime(null)).toBe("—");
+  });
+});
+
+describe("attack tags", () => {
+  const players = defaultPlayers(["Indio e Felipe", "Iago e Beguinha"]);
+  it("splits team names into players", () => {
+    expect(players.map((p) => [p.name, p.team])).toEqual([["Indio", 0], ["Felipe", 0], ["Iago", 1], ["Beguinha", 1]]);
+    expect(defaultPlayers(["A", "B"])[1].name).toBe("A 2");
+  });
+  it("counts zones, outs, net, free balls, shark and points", () => {
+    // point 1-1: Iago attacks zone 3, Indio digs and attacks zone 6 -> top team (Indio) wins
+    // point 1-2: Iago attacks out -> top team wins; point 1-3: Felipe free ball, Beguinha shark to 4, bottom wins
+    const pts = [pt(1, 1, [0, 0], [1, 0]), pt(1, 2, [1, 0], [2, 0]), pt(1, 3, [2, 0], [2, 1])];
+    const tags: Tags = {
+      players,
+      points: {
+        "1-1": { attacks: [
+          { player: 2, outcome: { kind: "zone", zone: 3 }, defended: true },
+          { player: 0, outcome: { kind: "zone", zone: 6 }, defended: false },
+        ] },
+        "1-2": { attacks: [{ player: 2, outcome: { kind: "out" }, defended: false }], netFoul: 3 },
+        "1-3": { attacks: [
+          { player: 1, outcome: { kind: "free" }, defended: false },
+          { player: 3, outcome: { kind: "shark", zone: 4 }, defended: false },
+        ] },
+      },
+    };
+    const s = summarise(pts, tags);
+    expect(s[2].zones[2]).toEqual({ count: 1, points: 0 });
+    expect([s[2].attacks, s[2].out, s[2].defended, s[2].points]).toEqual([2, 1, 1, 0]);
+    expect([s[0].zones[5].points, s[0].points, s[0].attacks]).toEqual([1, 1, 1]);
+    expect([s[1].free, s[1].attacks]).toEqual([1, 0]);
+    expect([s[3].shark[3], s[3].sharkPoints, s[3].attacks, s[3].netFouls]).toEqual([1, 1, 0, 1]);
+    expect(taggedCount(tags)).toBe(3);
   });
 });

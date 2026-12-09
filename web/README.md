@@ -22,6 +22,11 @@ streamed: make a browser copy once with `ffmpeg -i data/raw/x.mp4 -vf scale=1280
 outputs/<id>/broadcast/video_web.mp4`; the viewer uses it when present. `web/localData.ts` serves this from the Vite dev
 server only; a production build does not include it.
 
+**Attack tagging:** under each point, pick the player who sent the ball, then the zone (or out,
+net, free ball, shark attack). Tag every attack in the rally, in order, including attacks that
+were dug and play went on. Tags are saved to `outputs/<id>/broadcast/tags.json`, and the
+per-player summary on the same page is calculated from them.
+
 * Sign in with an API token (`uv run footvision api create-user --email ... --role ...`).
 * Uploads go straight from the browser to S3/MinIO with presigned multipart URLs. The
   bucket's CORS must allow `PUT` from the web origin and expose the `ETag` header.

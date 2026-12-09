@@ -12,17 +12,22 @@ import {
   type Mark,
   type Review,
 } from "../lib/local";
+import { defaultPlayers, summarise, taggedCount, type PointTags, type Tags } from "../lib/tags";
+import { PlayerSummary } from "./PlayerSummary";
+import { TagPanel } from "./TagPanel";
 
 const TEAM_CLASS = ["t0", "t1"];
 
-function Chip({ p, active, mark, onPick }: {
+function Chip({ p, active, mark, tagged, onPick }: {
   p: LocalPoint;
   active: boolean;
   mark?: Mark;
+  tagged: boolean;
   onPick: () => void;
 }) {
   const cls = [
     "chip",
+    tagged ? "tagged" : "",
     p.winner === null ? "tx" : TEAM_CLASS[p.winner],
     p.note ? "flag" : "",
     active ? "active" : "",
@@ -42,6 +47,7 @@ export function LocalMatch({ id }: { id: string }) {
   const [review, setReview] = useState<Review>({});
   const [current, setCurrent] = useState(0);
   const [autoStop, setAutoStop] = useState(true);
+  const [tags, setTags] = useState<Tags | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stopAt = useRef<number | null>(null);
 
@@ -49,6 +55,20 @@ export function LocalMatch({ id }: { id: string }) {
     local.analysis(id).then(setA, (e: Error) => setError(e.message));
     local.review(id).then(setReview, () => setReview({}));
   }, [id]);
+
+  useEffect(() => {
+    if (!a || tags) return;
+    const fresh = (): Tags => ({ players: defaultPlayers(teamNames(a)), points: {} });
+    local.tags(id).then(
+      (t) => setTags(t.players && t.points ? (t as Tags) : fresh()),
+      () => setTags(fresh()),
+    );
+  }, [a, id, tags]);
+
+  const saveTags = (next: Tags) => {
+    setTags(next);
+    local.saveTags(id, next).catch((e: Error) => setError(`שמירת התיוג נכשלה: ${e.message}`));
+  };
 
   const points = a?.points ?? [];
   const summary = useMemo(() => sets(points), [points]);
@@ -91,13 +111,15 @@ export function LocalMatch({ id }: { id: string }) {
   }, [current, points.length, play]);
 
   if (error) return <div className="card error">{error}</div>;
-  if (!a) return <div className="card muted">טוען…</div>;
+  if (!a || !tags) return <div className="card muted">טוען…</div>;
 
   const reviewed = Object.values(review).filter((m) => m.status).length;
   const wrong = Object.values(review).filter((m) => m.status === "wrong").length;
   const setsWon = [0, 1].map((t) => summary.filter((s) => s.final[t] > s.final[1 - t]).length);
   const missing = summary.reduce((n, s) => n + s.missing, 0);
   const key = p ? pointKey(p) : "";
+  const stats = summarise(points, tags);
+  const pointTags: PointTags = tags.points[key] ?? { attacks: [] };
 
   return (
     <div className="lm">
@@ -128,6 +150,7 @@ export function LocalMatch({ id }: { id: string }) {
         <div><b>{a.flagged}</b><span>מסומנות לבדיקה</span></div>
         <div><b>{reviewed}/{points.length}</b><span>נבדקו על ידך</span></div>
         <div className={wrong ? "bad" : ""}><b>{wrong}</b><span>סומנו כשגויות</span></div>
+        <div><b>{taggedCount(tags)}/{points.length}</b><span>נקודות שתויגו</span></div>
       </div>
 
       <div className="lm-main">
@@ -173,6 +196,13 @@ export function LocalMatch({ id }: { id: string }) {
                 <input type="checkbox" checked={autoStop} onChange={(e) => setAutoStop(e.target.checked)} />
                 לעצור בסוף הראלי · חיצים במקלדת: נקודה קודמת/הבאה
               </label>
+              <h3>תיוג הנקודה</h3>
+              <TagPanel
+                key={key}
+                players={tags.players}
+                value={pointTags}
+                onChange={(t) => saveTags({ ...tags, points: { ...tags.points, [key]: t } })}
+              />
             </div>
           )}
         </section>
@@ -188,7 +218,9 @@ export function LocalMatch({ id }: { id: string }) {
               <div className="chips">
                 {s.points.map((pt) => {
                   const i = points.indexOf(pt);
-                  return <Chip key={pointKey(pt)} p={pt} active={i === current} mark={review[pointKey(pt)]} onPick={() => play(i)} />;
+                  const t = tags.points[pointKey(pt)];
+                  return <Chip key={pointKey(pt)} p={pt} active={i === current} mark={review[pointKey(pt)]}
+                               tagged={!!t && (t.attacks.length > 0 || t.netFoul != null)} onPick={() => play(i)} />;
                 })}
               </div>
             </div>
@@ -199,6 +231,7 @@ export function LocalMatch({ id }: { id: string }) {
             <span><span className="chip-mini flag" />לבדיקה</span>
             <span><span className="chip-mini ok" />סימנת נכון</span>
             <span><span className="chip-mini wrong" />סימנת שגוי</span>
+            <span><span className="chip-mini tagged" />תויגה</span>
           </div>
         </section>
       </div>
@@ -232,12 +265,15 @@ export function LocalMatch({ id }: { id: string }) {
         </div>
       </section>
 
-      <section className="card muted-card">
-        <h2>התקפות לפי שחקן ואזור</h2>
-        <p className="muted">
-          יוצג כאן אחרי שזיהוי השחקנים, המגרש והכדור יהיו מוכנים. לא מוצגים נתוני דמה.
-        </p>
-      </section>
+      <PlayerSummary
+        players={tags.players}
+        stats={stats}
+        tagged={taggedCount(tags)}
+        total={points.length}
+        onRename={(i, name) =>
+          saveTags({ ...tags, players: tags.players.map((pl, k) => (k === i ? { ...pl, name } : pl)) })
+        }
+      />
     </div>
   );
 }

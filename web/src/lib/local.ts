@@ -1,4 +1,5 @@
 // Local analysis results (served by web/localData.ts in `npm run dev`), and pure helpers.
+import type { Tags } from "./tags";
 
 export interface LocalPoint {
   set_no: number;
@@ -53,6 +54,15 @@ export const local = {
     if (!r.ok) throw new Error(`${r.status}`);
   },
   videoUrl: (id: string) => `${BASE}/${id}/video`,
+  tags: (id: string) => get<Partial<Tags>>(`${id}/tags`),
+  saveTags: async (id: string, tags: Tags) => {
+    const r = await fetch(`${BASE}/${id}/tags`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tags),
+    });
+    if (!r.ok) throw new Error(`${r.status}`);
+  },
 };
 
 export const pointKey = (p: LocalPoint) => `${p.set_no}-${p.number}`;
