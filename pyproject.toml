@@ -45,6 +45,9 @@ llm = [
 train = [
     "rfdetr[train]>=1.13",
 ]
+broadcast = [
+    "rapidocr-onnxruntime>=1.4",
+]
 
 [project.scripts]
 footvision = "footvision.cli:app"
@@ -102,7 +105,7 @@ exclude = ["^vendor/"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "supervision.*", "rfdetr.*", "rtmlib.*", "huggingface_hub.*"]
+module = ["pyarrow.*", "supervision.*", "rfdetr.*", "rtmlib.*", "huggingface_hub.*", "rapidocr_onnxruntime.*"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest

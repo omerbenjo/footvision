@@ -191,6 +191,30 @@ class InsightsConfig(_Section):
     attack_min_share: float = Field(default=0.5, gt=0.0, le=1.0)
 
 
+class BroadcastConfig(_Section):
+    """TV-broadcast input (ADR-0032): scoreboard reading and replay-transition detection."""
+
+    sample_fps: float = Field(default=5.0, gt=0.0)  # frames read per second of video
+    thumb_width: int = Field(default=160, ge=32)  # transition detection works on thumbnails
+    logo_min_corr: float = Field(default=0.6, ge=-1.0, le=1.0)  # scoreboard on screen
+    ocr_min_conf: float = Field(default=0.5, ge=0.0, le=1.0)
+    ocr_scale: float = Field(default=3.0, gt=0.0)  # digits are upscaled before OCR
+    crop_change: float = Field(default=4.0, ge=0.0)  # mean grey change that triggers a re-read
+    min_state_s: float = Field(default=1.6, ge=0.0)  # a score must stay this long to count
+    state_gap_s: float = Field(default=10.0, ge=0.0)  # unreadable gap inside one state
+    set_reset_min_total: int = Field(default=6, ge=1)  # points before a reset means a new set
+    wipe_flat_std: float = Field(default=3.0, ge=0.0)  # grey std (5x5) of a flat graphic pixel
+    wipe_colour_tol: float = Field(default=25.0, ge=0.0)  # BGR distance to a wipe colour
+    wipe_min_frac: float = Field(default=0.25, gt=0.0, le=1.0)  # share of wipe pixels
+    wipe_gap_frames: int = Field(default=3, ge=0)  # merge wipe frames this close
+    wipe_colours: int = Field(default=3, ge=1)  # k-means clusters on the example frames
+    wipe_min_colour_share: float = Field(default=0.1, ge=0.0, le=1.0)
+    replay_max_s: float = Field(default=15.0, gt=0.0)  # longer footage between wipes is live
+    rally_check_min_s: float = Field(default=3.0, ge=0.0)  # shorter rally windows are flagged
+    rally_check_max_s: float = Field(default=90.0, gt=0.0)  # and so are longer ones
+    missed_point_penalty_s: float = Field(default=20.0, ge=0.0)  # score-chain cost of a jump
+
+
 class PipelineConfig(_Section):
     court: CourtConfig
     rules: RulesConfig
@@ -203,6 +227,7 @@ class PipelineConfig(_Section):
     training: TrainingConfig = TrainingConfig()
     stats: StatsConfig = StatsConfig()
     insights: InsightsConfig = InsightsConfig()
+    broadcast: BroadcastConfig = BroadcastConfig()
 
     def section(self, name: str) -> dict[str, Any]:
         """JSON-serialisable dict of one section (used for cache keys)."""
@@ -225,6 +250,27 @@ class CourtFile(_Section):
     rules: RulesConfig | None = None
 
 
+Box = tuple[int, int, int, int]  # x1 y1 x2 y2, pixels of the full-resolution frame
+
+
+class ScoreboardLayout(_Section):
+    logo: Box  # a part of the scoreboard that never changes (visibility check)
+    points: tuple[Box, Box]  # team shown on top, team below
+    sets: tuple[Box, Box] | None = None
+    sets_light_on_dark: bool = True  # sets digits are inverted before OCR
+
+
+class BroadcastFile(_Section):
+    """One broadcast's screen layout (`configs/broadcast/*.yaml`), set up once per source."""
+
+    name: str
+    frame_size: tuple[int, int] = (1920, 1080)  # width, height the boxes refer to
+    reference_s: float = Field(ge=0.0)  # a moment with the scoreboard fully visible
+    scoreboard: ScoreboardLayout
+    masks: list[Box] = []  # overlays ignored by every detector (webcam box, logos)
+    wipe_examples_s: list[float] = Field(min_length=1)  # moments showing the replay transition
+
+
 DEFAULT_PIPELINE_CONFIG = Path("configs/pipeline.yaml")
 
 
@@ -242,6 +288,10 @@ def resolve(path: Path) -> Path:
 
 def load_court_file(path: Path) -> CourtFile:
     return CourtFile.model_validate(_read_yaml(resolve(path)))
+
+
+def load_broadcast_file(path: Path) -> BroadcastFile:
+    return BroadcastFile.model_validate(_read_yaml(resolve(path)))
 
 
 def load_pipeline_config(

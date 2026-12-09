@@ -554,3 +554,59 @@ medium on Colab (`training/colab/train_ball_rfdetr.ipynb`, 20 epochs).
 This export has few such runs (20 chains of ≥ 8 frames), so it cannot fine-tune TrackNet.
 A single-frame ball detector could serve as pre-annotation for product footage, or as a
 second source next to TrackNet. That choice waits for the test result.
+
+## ADR-0032 — TV broadcasts as input: scoreboard, replays, points
+
+**Context:** the user's matches come from TV broadcasts, not the fixed camera behind the
+baseline in the spec. The first sample is an FTV Live "React" re-stream of the Estação Open
+Itacaré final, 44 min, 1080p60.
+* **Main camera:** a side view from the net post that pans with play. Rallies are shown live
+  from it.
+* **Replays:** after each rally comes a transition graphic (a logo disc), then replays from
+  other wide cameras and close-ups, then the transition again.
+* **Scoreboard:** fixed in the bottom-left corner.
+* **Kit:** all four players wear the same kit.
+* **Overlays:** the streamer's webcam covers the bottom-right corner.
+
+The user confirmed that broadcasts usually have a transition before replays, and that
+operators mistype scores and then correct them.
+
+**Decision:** a `broadcast` module turns a broadcast into a list of points before any
+tracking.
+* **Layout, once per broadcast source** (`configs/broadcast/<name>.yaml`):
+  * the scoreboard boxes;
+  * overlay masks;
+  * a reference moment;
+  * 1–3 moments that show the transition.
+* **Scoreboard:** read with PaddleOCR's recognition model through `rapidocr-onnxruntime`
+  (Apache-2.0, `broadcast` extra). A crop is re-read only when its pixels change, which comes
+  to about 8.5k OCR calls for 44 min at 5 frames/s. A score counts once it has stayed on
+  screen for `min_state_s`, and a short run between two runs of the same score is a glitch.
+* **Operator typos:** `score_chain` keeps the sequence of states that only rises (or resets for
+  a new set) and stays on screen longest. A typo shows for seconds, the corrected score until
+  the next point. On the sample, 4-8, 4-9, 3-9, 5-8 resolves to 4-8, 5-8. States left out, and
+  jumps of more than one point, are listed for review rather than guessed.
+* **Replays:** transition frames are recognised by the transition's flat colours, learnt from
+  the example moments. On the sample, wipe frames have a wipe share of 0.4 or more, and play
+  frames below 0.2.
+* **Live and replay footage:** footage between two transitions is a replay when it is short
+  (`replay_max_s`) and follows live footage; everything else is live.
+* **When the score changes:** on the sample, the board changes near the end of the live
+  rally or early in the replay. Two rallies sometimes follow each other with no transition.
+* **Rally window:** a point's rally is the live footage between the previous score change and
+  this one. When the change falls inside a replay, the window ends where the replay starts.
+  Replays are never part of a window, so each rally is counted once.
+* **Flags:** windows shorter than 3 s or longer than 90 s are flagged.
+* **Unseen set points:** a set's final point is usually never on the board. It is added as
+  inferred, with the set leader as winner, and flagged.
+* **Re-runs:** per-frame readings are saved to `timeline.json`, and `--reuse` re-analyses
+  them without decoding the video again.
+* **Result on the sample:** 58 points; set 1 has 29 and set 2 has 30. The match's first and
+  last points are missing: the video starts at 0-1, and 13-18 shows for under 2 s. 10 points
+  are flagged and 11 board states are ignored. Most windows are 15–35 s.
+* **Thresholds:** they live under `broadcast:` in `configs/pipeline.yaml`.
+
+**Open:**
+* The rally windows still have to be checked against the user's annotations.
+* Main-camera detection inside a window, and court calibration for the panning side camera,
+  come next. The court keypoints set (ADR-0029) is a side view and becomes relevant.

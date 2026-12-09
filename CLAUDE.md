@@ -60,6 +60,10 @@ uv run footvision train finetune --dry-run
 uv run footvision train inspect-coco --dir data/roboflow/<name>   # third-party COCO export
 uv run footvision train detector --dir data/roboflow/<name> [--limit 40 --epochs 1]  # RF-DETR one-class fine-tune (`train` extra)
 
+# TV broadcasts (`broadcast` extra): points from the scoreboard, replays skipped (ADR-0032)
+uv run footvision broadcast points --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml \
+    [--teams "A|B" --template data/annotations/x.csv]
+
 # infra / API / worker
 cp .env.example .env && docker compose up -d
 uv run alembic upgrade head

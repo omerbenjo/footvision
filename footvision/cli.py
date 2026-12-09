@@ -19,11 +19,15 @@ eval_app = typer.Typer(help="Evaluation harness (test set in eval/manifest.yaml)
 court_app = typer.Typer(help="Court calibration.", no_args_is_help=True)
 train_app = typer.Typer(help="Phase 1 data and training tools.", no_args_is_help=True)
 api_app = typer.Typer(help="Backend administration (needs the `api` extra).", no_args_is_help=True)
+broadcast_app = typer.Typer(
+    help="TV broadcasts: scoreboard, replays, points.", no_args_is_help=True
+)
 app.add_typer(weights_app, name="weights")
 app.add_typer(eval_app, name="eval")
 app.add_typer(court_app, name="court")
 app.add_typer(train_app, name="train")
 app.add_typer(api_app, name="api")
+app.add_typer(broadcast_app, name="broadcast")
 
 VideoOpt = Annotated[
     Path, typer.Option("--video", "-v", exists=True, dir_okay=False, help="Input video.")
@@ -486,6 +490,53 @@ def eval_coco_players_cmd(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text + "\n", encoding="utf-8")
     typer.echo(text)
+
+
+# ----------------------------------------------------------------------------- broadcast
+@broadcast_app.command("points")
+def broadcast_points(
+    video: VideoOpt,
+    broadcast: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, help="configs/broadcast/<name>.yaml")
+    ],
+    teams: Annotated[
+        str, typer.Option(help="Team names, top row then bottom row, separated by '|'.")
+    ] = "",
+    template: Annotated[
+        Path | None, typer.Option(help="Also write an annotation CSV here.")
+    ] = None,
+    reuse: Annotated[
+        bool, typer.Option(help="Reuse the saved per-frame readings (after tuning thresholds).")
+    ] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Split a broadcast into points from the scoreboard; replays are skipped (ADR-0032)."""
+    from footvision.broadcast.points import Point, write_template
+    from footvision.broadcast.run import analyse_timeline, run_timeline
+    from footvision.config import load_broadcast_file
+    from footvision.video import video_ref
+
+    cfg = _config(config, None).broadcast
+    layout = load_broadcast_file(broadcast)
+    out = outputs_dir() / video_ref(video).video_id / "broadcast" / "points.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    saved = out.with_name("timeline.json")
+    if reuse and saved.is_file():
+        timeline = json.loads(saved.read_text(encoding="utf-8"))
+    else:
+        timeline = run_timeline(video, layout, cfg)
+        saved.write_text(json.dumps(timeline), encoding="utf-8")
+    report = analyse_timeline(timeline, cfg)
+    out.write_text(json.dumps({"broadcast": layout.name, **report}, indent=2), encoding="utf-8")
+    names = tuple(teams.split("|")) if "|" in teams else ("top row", "bottom row")
+    if template is not None:
+        points = [Point(**{**p, "before": tuple(p["before"]), "after": tuple(p["after"])})
+                  for p in report["points"]]  # fmt: skip
+        write_template(points, (names[0], names[1]), template)
+    typer.echo(
+        f"{len(report['points'])} points, {report['flagged']} flagged, "
+        f"{len(report['ignored_states'])} scoreboard states ignored -> {out}"
+    )
 
 
 # ----------------------------------------------------------------------------- train

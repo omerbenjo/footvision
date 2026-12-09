@@ -117,3 +117,23 @@ insights:
   serve_min_diff: 0.2
   defense_min_diff_m: 1.0
   attack_min_share: 0.5
+broadcast:                  # TV broadcasts (ADR-0032); the screen layout is configs/broadcast/*.yaml
+  sample_fps: 5
+  thumb_width: 160
+  logo_min_corr: 0.6
+  ocr_min_conf: 0.5
+  ocr_scale: 3.0
+  crop_change: 4.0
+  min_state_s: 1.6
+  state_gap_s: 10
+  set_reset_min_total: 6
+  wipe_flat_std: 3.0
+  wipe_colour_tol: 25
+  wipe_min_frac: 0.25
+  wipe_gap_frames: 3
+  wipe_colours: 3
+  wipe_min_colour_share: 0.1
+  replay_max_s: 15
+  rally_check_min_s: 3
+  rally_check_max_s: 90
+  missed_point_penalty_s: 20
