@@ -79,6 +79,10 @@ export function localData(root: string): Plugin {
             return sendJson(res, 200, JSON.parse(fs.readFileSync(pointsFile(id), "utf8")));
           }
           if (what === "video") {
+            // A browser copy (720p, regular MP4) if one was made: downloads are often
+            // fragmented MP4, which Safari does not play when streamed.
+            const web = path.join(outputs, id, "broadcast", "video_web.mp4");
+            if (fs.existsSync(web)) return streamVideo(req, res, web);
             const video = path.resolve(String(JSON.parse(fs.readFileSync(pointsFile(id), "utf8")).video ?? ""));
             if (!video.startsWith(data) || !fs.existsSync(video)) {
               return sendJson(res, 404, { detail: "video not found under data/" });

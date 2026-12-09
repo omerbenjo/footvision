@@ -16,7 +16,10 @@ npm run build        # typecheck + dist/
 **Local results (no API, no sign-in):** `npm run dev`, then http://localhost:5173/#/local
 lists every `outputs/<id>/broadcast/points.json`. A match page plays each point from the
 local video (only files under `data/`) and saves your right/wrong marks to
-`outputs/<id>/broadcast/review.json`. `web/localData.ts` serves this from the Vite dev
+`outputs/<id>/broadcast/review.json`. Downloads are often fragmented MP4, which Safari does not play when
+streamed: make a browser copy once with `ffmpeg -i data/raw/x.mp4 -vf scale=1280:-2,fps=30
+-c:v h264_videotoolbox -b:v 3500k -an -movflags +faststart
+outputs/<id>/broadcast/video_web.mp4`; the viewer uses it when present. `web/localData.ts` serves this from the Vite dev
 server only; a production build does not include it.
 
 * Sign in with an API token (`uv run footvision api create-user --email ... --role ...`).
