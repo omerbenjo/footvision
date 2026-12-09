@@ -610,3 +610,48 @@ tracking.
 * The rally windows still have to be checked against the user's annotations.
 * Main-camera detection inside a window, and court calibration for the panning side camera,
   come next. The court keypoints set (ADR-0029) is a side view and becomes relevant.
+
+## ADR-0033 — Court keypoint model for the panning side camera
+
+**Context:** attack zones need the landing point in court metres. The side camera pans and
+zooms, so one set of clicks per match (ADR-0005) does not hold. *court keypoints* v4
+(Roboflow Universe, practica-keepcoding-norena, Public Domain) marks 6 points on side-view
+footvolley:
+* the 4 court corners;
+* the base of the 2 net posts.
+
+It has 4,166 images and is split by source video: train has 4 videos (1,198 originals, each
+in 3 photometric copies), valid has 1 video and test has 1 other. Roboflow stretched every
+16:9 frame to 640x640.
+
+**Decision:** `train court-set` writes `data/training/court/` and `court_keypoints.zip`
+(about 430 MB). `training/colab/train_court_keypoints.ipynb` trains on it.
+
+The set:
+* Frames are resized back to 960x540, so the points sit where they are in a real frame.
+* Points are renamed far_/near_: "top" in the export is the far sideline.
+* A point outside the frame is unlabelled. This drops near-post labels clamped to the bottom
+  edge: train 3,147 → 2,421, test 224 → 71.
+* Images without any labelled point are dropped (12 train, 1 test).
+
+The model:
+* torchvision ResNet-34 (BSD-3, ImageNet), plus 3 transposed convolutions.
+* It outputs one heatmap per point at stride 4.
+* A peak below 0.5 means the point is not visible.
+* It is chosen over Keypoint R-CNN. There, the "object" would be the whole court, and its
+  56x56 heatmap over a 960 px box is too coarse.
+
+Training:
+* Augmentation: left-right flip with left/right swapped, a small shift, zoom and rotation,
+  and colour changes.
+* Model selection uses valid. Test is scored once, at the end.
+
+**Open:**
+* **Geometry.** Visible points are usually the 2 posts plus 1–2 far corners. The near corners
+  are seldom in frame (train: 150–165 of 3,582). The far corners and the far post lie on one
+  line, so these points alone do not fix a homography. The plan is a pinhole camera with
+  unknown focal length and principal point at the image centre: 7 unknowns, against 8
+  equations from 4 points. It is not built yet; it waits for the model's accuracy.
+* **Our broadcasts.** The training footage is daytime, from a camera behind the net line. The
+  user's broadcast is at night, from a camera at the post. A few dozen user-labelled frames
+  may be needed.

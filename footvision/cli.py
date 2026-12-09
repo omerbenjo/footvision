@@ -568,6 +568,31 @@ def train_export_ball(
     typer.echo(f"{out}: {len(df)} frames, {int(df['Visibility'].sum())} with a ball")
 
 
+@train_app.command("court-set")
+def train_court_set(
+    dir: Annotated[
+        Path,
+        typer.Option("--dir", exists=True, file_okay=False, help="court keypoints COCO export."),
+    ] = Path("data/roboflow/court-keypoints-v4"),
+    out: Annotated[Path, typer.Option(help="Training set folder (replaced).")] = Path(
+        "data/training/court"
+    ),
+    zip_to: Annotated[Path | None, typer.Option("--zip", help="Also zip it for Colab.")] = Path(
+        "data/training/court_keypoints.zip"
+    ),
+) -> None:
+    """Court keypoint set (4 corners + 2 net posts) at 16:9 for the Colab notebook (ADR-0033)."""
+    import shutil
+
+    from footvision.training.court_keypoints import build_court_set
+
+    summary = build_court_set(dir, out)
+    typer.echo(json.dumps(summary, indent=2))
+    if zip_to is not None:
+        archive = shutil.make_archive(str(zip_to.with_suffix("")), "zip", out.parent, out.name)
+        typer.echo(f"{archive}: {Path(archive).stat().st_size / 1e6:.0f} MB")
+
+
 @train_app.command("inspect-coco")
 def train_inspect_coco(
     dir: Annotated[

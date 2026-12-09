@@ -59,6 +59,7 @@ uv run footvision train dataset --spec training/sets/<name>.yaml
 uv run footvision train finetune --dry-run
 uv run footvision train inspect-coco --dir data/roboflow/<name>   # third-party COCO export
 uv run footvision train detector --dir data/roboflow/<name> [--limit 40 --epochs 1]  # RF-DETR one-class fine-tune (`train` extra)
+uv run footvision train court-set                                # court keypoints set + zip for Colab (ADR-0033)
 
 # TV broadcasts (`broadcast` extra): points from the scoreboard, replays skipped (ADR-0032)
 uv run footvision broadcast points --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml \

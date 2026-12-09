@@ -48,3 +48,11 @@ Rules:
 3. Open `training/colab/train_ball_rfdetr.ipynb` in Colab (T4 GPU) and choose Run all.
 4. Score the checkpoint with `uv run footvision eval coco-ball --dir
    data/roboflow/footvolley-ball-detector-v3 --splits test --weights <checkpoint>`.
+
+## Court keypoint model on Colab
+
+1. `uv run footvision train court-set` builds `data/training/court/` (frames back at 16:9,
+   960x540) and `data/training/court_keypoints.zip`. Upload the zip to `MyDrive/footvision/`.
+2. Open `training/colab/train_court_keypoints.ipynb` in Colab (T4 GPU) and choose Run all.
+   It resumes from `MyDrive/footvision/court_kp/last.pt` if the session drops.
+3. Download `court_kp_best.pt`, `metrics.csv` and `test_metrics.json` (ADR-0033).
