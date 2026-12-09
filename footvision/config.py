@@ -222,6 +222,15 @@ class BroadcastConfig(_Section):
     digit_max_width: float = Field(default=0.6, gt=0.0, le=1.0)  # share of the crop width
     overlay_red_min: int = Field(default=140, ge=0, le=255)  # red overlay drawn over the board
     overlay_red_margin: int = Field(default=60, ge=0, le=255)
+    # Main-camera shots (ADR-0036)
+    shot_fps: float = Field(default=1.0, gt=0.0)  # frames classified per second
+    shot_size: tuple[int, int] = (320, 180)  # frame size for the classifier (width, height)
+    shot_threshold: float = Field(default=0.5, ge=0.0, le=1.0)  # P(main camera) above = main
+    shot_l2: float = Field(default=1e-3, ge=0.0)  # logistic-regression weight penalty
+    shot_iters: int = Field(default=200, ge=1)  # L-BFGS iterations
+    shot_cv_folds: int = Field(default=5, ge=2)  # contiguous blocks for the label check
+    shot_max_gap_s: int = Field(default=2, ge=0)  # bridge shorter non-main gaps in a stretch
+    shot_min_s: int = Field(default=3, ge=1)  # shorter live stretches are dropped
 
 
 class PipelineConfig(_Section):

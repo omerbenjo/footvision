@@ -64,6 +64,7 @@ uv run footvision train court-set                                # court keypoin
 # TV broadcasts (`broadcast` extra): points from the scoreboard, replays skipped (ADR-0032)
 uv run footvision broadcast points --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml \
     [--teams "A|B" --template data/annotations/x.csv]
+uv run footvision broadcast shots --video data/raw/x.mp4 --labels data/annotations/x_shots.txt  # rally windows from main-camera shots (ADR-0036)
 cd web && npm run dev    # then http://localhost:5173/#/local: points on video + review (dev only, no API)
 
 # infra / API / worker

@@ -105,7 +105,7 @@ exclude = ["^vendor/"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "supervision.*", "rfdetr.*", "rtmlib.*", "huggingface_hub.*", "rapidocr_onnxruntime.*"]
+module = ["pyarrow.*", "supervision.*", "rfdetr.*", "rtmlib.*", "huggingface_hub.*", "rapidocr_onnxruntime.*", "torchvision.*"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest

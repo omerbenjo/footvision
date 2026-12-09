@@ -194,6 +194,7 @@ NOTES_HE = {
     "scoreboard corrected here: check": "הלוח תוקן כאן: לבדוק",
     "rally window unclear: check": "חלון הראלי לא ברור: לבדוק",
     "set point inferred: not shown on the scoreboard": "נקודת סיום מערכה משוערת: לא הוצגה בלוח",
+    "no main-camera footage: check": "אין צילום מהמצלמה הראשית: לבדוק",
 }
 
 

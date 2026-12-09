@@ -756,3 +756,38 @@ The test score is above the spec target of 0.85.
 * **Open:** the ball stage is still TrackNetV3. Whether to use this detector as a second
   source or for pre-annotation is still open.
 
+
+## ADR-0036 — Rally windows from main-camera shots (automatic tagging, step 1)
+
+**Context:** the user asked for automatic attack tagging, with the system guessing the player
+inside a team and flagging when it is unsure. Attacks can only be found in live footage
+from the main side camera. The wipe-based windows (ADR-0034) missed rallies:
+* **Late board updates:** operators often update the board after the replay. The live
+  footage between the replay and the change is then the next point's pre-serve, not the rally
+  (point 1-3: window 3:09–3:17, real rally about 2:37–3:01; also 1-6).
+* **Cuts inside the window:** close-ups and other cameras appear within a window. One replay
+  had no closing wipe (3:32–3:42).
+
+**Decision:** `broadcast shots` classifies one frame per second as main camera or not.
+* **Model:** a logistic regression on ImageNet ResNet-18 features (torchvision, BSD). It is
+  fitted per broadcast source from labelled seconds
+  (`data/annotations/<video>_shots.txt`, lines `<start>-<end> M|O [step]`).
+* **Live footage:** main camera, outside wipes and wipe-bounded replays. Stretches are joined
+  across gaps of up to 2 s, and stretches shorter than 3 s are dropped.
+* **Per point:** the stretches between the previous score change and its own are kept in
+  `points.json` as `live`; automatic tagging reads all of them. The displayed rally window
+  is the longest stretch. A point with no main-camera footage keeps its old window and is
+  flagged.
+
+**Check (Estação Open final):**
+* **Labels:** 321 hand-labelled seconds, M = the wide main side camera from either side.
+  * Training sheets: 0–896 s every 4 s. Blocked 5-fold CV: 1 error (a zoomed main shot).
+  * Held out: 1602–1982 s every 4 s. 1 error in 96 (a frame inside a transition).
+* **Windows:** points 1-3 and 1-6 now hold the rally. All 61 points have main-camera footage.
+
+**Limits:**
+* **Main-camera replays:** a replay from the main camera with no wipe pair around it is
+  counted as live (one seen, 29:10–29:30, wipe-bounded and so excluded).
+* **Live cuts to other cameras:** these are lost to the analysis.
+* **One classifier per broadcast source:** another broadcast needs its own labels (about
+  200 seconds).

@@ -143,5 +143,13 @@ broadcast:                  # TV broadcasts (ADR-0032); the screen layout is con
   digit_min_height: 0.3
   digit_max_height: 0.9
   digit_max_width: 0.6
+  shot_fps: 1                 # main-camera shots: ResNet-18 features + logistic regression (ADR-0036)
+  shot_size: [320, 180]
+  shot_threshold: 0.5
+  shot_l2: 0.001
+  shot_iters: 200
+  shot_cv_folds: 5
+  shot_max_gap_s: 2
+  shot_min_s: 3
   overlay_red_min: 140        # a video player's red progress bar over the board is ignored
   overlay_red_margin: 60

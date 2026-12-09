@@ -543,6 +543,75 @@ def broadcast_points(
     )
 
 
+@broadcast_app.command("shots")
+def broadcast_shots(
+    video: VideoOpt,
+    labels: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="Labelled seconds (M/O) to fit on."),
+    ] = None,
+    classifier: Annotated[
+        Path | None,
+        typer.Option(help="Classifier .npz: loaded without --labels, else written here too."),
+    ] = None,
+    device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
+    config: ConfigOpt = None,
+) -> None:
+    """Rally windows from main-camera shots (ADR-0036); run after `broadcast points`."""
+    import numpy as np
+
+    from footvision.broadcast.frames import sample_frames
+    from footvision.broadcast.shots import (
+        ShotClassifier,
+        apply_shots,
+        blocked_cv_errors,
+        frame_features,
+        load_labels,
+    )
+    from footvision.stages.ball import pick_device
+    from footvision.video import video_ref
+
+    cfg = _config(config, None).broadcast
+    base = outputs_dir() / video_ref(video).video_id / "broadcast"
+    points_file = base / "points.json"
+    if not points_file.is_file():
+        raise typer.BadParameter(f"run `broadcast points` first: {points_file} is missing")
+    work = base / "shots"
+    work.mkdir(parents=True, exist_ok=True)
+    frames_file, feats_file = work / "frames.npy", work / "features.npy"
+    if not feats_file.is_file():
+        if not frames_file.is_file():
+            web = base / "video_web.mp4"
+            source = web if web.is_file() else video
+            frames = [f for _, f in sample_frames(source, cfg.shot_fps, cfg.shot_size)]
+            np.save(frames_file, np.stack(frames))
+        np.save(feats_file, frame_features(np.load(frames_file), str(pick_device(device))))
+    feats = np.load(feats_file)
+    if labels is not None:
+        labelled = {t: v for t, v in load_labels(labels).items() if t < len(feats)}
+        wrong = blocked_cv_errors(feats, labelled, cfg.shot_cv_folds, cfg.shot_l2, cfg.shot_iters)
+        ts = sorted(labelled)
+        clf = ShotClassifier.fit(feats[ts], [labelled[t] for t in ts], cfg.shot_l2, cfg.shot_iters)
+        clf.save(work / "classifier.npz")
+        if classifier is not None:
+            clf.save(classifier)
+        typer.echo(f"{len(ts)} labelled seconds; blocked CV errors {len(wrong)}: {wrong}")
+    elif classifier is not None:
+        clf = ShotClassifier.load(classifier)
+    else:
+        raise typer.BadParameter("give --labels or --classifier")
+    p_main = clf.prob(feats)
+    np.save(work / "p_main.npy", p_main)
+    report = apply_shots(json.loads(points_file.read_text(encoding="utf-8")), list(p_main), cfg)
+    points_file.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    none = sum(1 for p in report["points"] if not p["live"])
+    typer.echo(
+        f"{float((p_main > cfg.shot_threshold).mean()):.0%} of seconds main camera; "
+        f"{len(report['points'])} points, {none} without main-camera footage, "
+        f"{report['flagged']} flagged -> {points_file}"
+    )
+
+
 # ----------------------------------------------------------------------------- train
 ManifestDefault = Path("eval/manifest.yaml")
 
