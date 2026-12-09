@@ -1,6 +1,8 @@
 import { token } from "./lib/api";
 import { go, useRoute } from "./lib/route";
 import { Calibrate } from "./screens/Calibrate";
+import { LocalMatch } from "./screens/LocalMatch";
+import { LocalMatches } from "./screens/LocalMatches";
 import { Login } from "./screens/Login";
 import { Matches } from "./screens/Matches";
 import { Players } from "./screens/Players";
@@ -10,6 +12,8 @@ import { Status } from "./screens/Status";
 import { Upload } from "./screens/Upload";
 
 function Screen({ route }: { route: string[] }) {
+  // Local results (npm run dev only): no API, no sign-in.
+  if (route[0] === "local") return route[1] ? <LocalMatch id={route[1]} /> : <LocalMatches />;
   if (!token.get() || route[0] === "login") return <Login />;
   if (route[0] === "new") return <Upload />;
   if (route[0] === "m" && route[1]) {
@@ -32,6 +36,7 @@ function Screen({ route }: { route: string[] }) {
 
 export function App() {
   const route = useRoute();
+  const wide = route[0] === "local";
   return (
     <>
       <header>
@@ -40,7 +45,7 @@ export function App() {
           <button className="link" onClick={() => { token.clear(); go("/login"); }}>יציאה</button>
         )}
       </header>
-      <main>
+      <main className={wide ? "wide" : ""}>
         <Screen route={route} />
       </main>
     </>

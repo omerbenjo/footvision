@@ -3,6 +3,7 @@ import type { PlayerConsent } from "./api";
 import { addClick, complete, emptyClicks, nextLabel, toImagePx, toRequest, undoClick } from "./calibration";
 import { toSvg, viewBox } from "./court";
 import { clock } from "./labels";
+import { fmtTime, playWindow, sets, teamNames, type LocalPoint } from "./local";
 import { parse, screenFor } from "./route";
 import { slices, uploadParts } from "./upload";
 import { consentProblems } from "../screens/Upload";
@@ -109,5 +110,28 @@ describe("form validation", () => {
                  B1: { name: "c", slot: "A1" as const }, B2: { name: "d", slot: "A2" as const } };
     expect(assignmentProblems(ok)).toEqual([]);
     expect(assignmentProblems({ ...ok, B2: { name: "d", slot: "A1" } })).toHaveLength(1);
+  });
+});
+
+
+function pt(set_no: number, number: number, before: [number, number], after: [number, number]): LocalPoint {
+  return { set_no, number, before, after, winner: after[0] > before[0] ? 0 : 1, score_change_s: 100,
+           rally_start_s: null, rally_end_s: null, note: "" };
+}
+
+describe("local broadcast results", () => {
+  it("counts points the scoreboard implies but no row covers", () => {
+    const s = sets([pt(1, 1, [0, 1], [1, 1]), pt(1, 2, [1, 1], [1, 3]), pt(2, 1, [0, 0], [1, 0])]);
+    expect(s.map((x) => [x.set_no, x.missing, x.final])).toEqual([[1, 2, [1, 3]], [2, 0, [1, 0]]]);
+  });
+  it("plays the rally window, else the 25 s before the change", () => {
+    expect(playWindow(pt(1, 1, [0, 0], [1, 0]))).toEqual([74, 102]);
+    expect(playWindow({ ...pt(1, 1, [0, 0], [1, 0]), rally_start_s: 80, rally_end_s: 95 })).toEqual([79, 97]);
+  });
+  it("names teams and formats times", () => {
+    expect(teamNames({ broadcast: "b", points: [], flagged: 0, teams: ["top row", "bottom row"] })[0]).toContain("העליונה");
+    expect(teamNames({ broadcast: "b", points: [], flagged: 0, teams: ["A", "B"] })).toEqual(["A", "B"]);
+    expect(fmtTime(605.4)).toBe("10:05");
+    expect(fmtTime(null)).toBe("—");
   });
 });
