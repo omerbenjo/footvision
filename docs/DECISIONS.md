@@ -637,7 +637,9 @@ The set:
 The model:
 * torchvision ResNet-34 (BSD-3, ImageNet), plus 3 transposed convolutions.
 * It outputs one heatmap per point at stride 4.
-* A peak below 0.5 means the point is not visible.
+* A peak below 0.3 means the point is not visible.
+* Loss: CenterNet focal loss. A weighted MSE collapsed to a flat heatmap (about 0.1
+  everywhere) in a local check.
 * It is chosen over Keypoint R-CNN. There, the "object" would be the whole court, and its
   56x56 heatmap over a 960 px box is too coarse.
 
@@ -645,6 +647,10 @@ Training:
 * Augmentation: left-right flip with left/right swapped, a small shift, zoom and rotation,
   and colour changes.
 * Model selection uses valid. Test is scored once, at the end.
+* Local check before Colab: 600 train images, 8 epochs, on MPS. On valid, the far post was
+  found in 100% of frames (2.9 px mean error), the far corners in 70–90% (about 4 px). The
+  near post was in place (4–8 px), but its peak was still below the threshold. There were no
+  false alarms.
 
 **Open:**
 * **Geometry.** Visible points are usually the 2 posts plus 1–2 far corners. The near corners
