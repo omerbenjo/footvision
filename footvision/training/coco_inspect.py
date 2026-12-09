@@ -219,26 +219,34 @@ def group_copies(
     return sorted(groups.values())
 
 
-def train_twins(
+def twin_pairs(
     images: list[CocoImage], reps: list[int], thumbs: list[FloatArray], cfg: TrainingConfig
-) -> dict[str, int]:
-    """Held-out originals with a near-identical train original (neighbouring video frames)."""
+) -> list[tuple[int, int]]:
+    """(held-out original, train original) pairs that are near-identical video frames."""
     train = [i for i in reps if images[i].split == TRAIN]
     if not train:
-        return {}
+        return []
     mat = np.stack([thumbs[i] for i in train])
-    out: Counter[str] = Counter()
+    pairs: list[tuple[int, int]] = []
     for i in reps:
         if images[i].split == TRAIN:
             continue
         corr = mat @ thumbs[i] / len(thumbs[i])
-        if any(
-            corr[k] >= cfg.coco_twin_min_corr
-            and boxes_match(images[i].boxes, images[j].boxes, cfg.coco_twin_box_tol_px)
+        pairs.extend(
+            (i, j)
             for k, j in enumerate(train)
-        ):
-            out[images[i].split] += 1
-    return dict(out)
+            if corr[k] >= cfg.coco_twin_min_corr
+            and boxes_match(images[i].boxes, images[j].boxes, cfg.coco_twin_box_tol_px)
+        )
+    return pairs
+
+
+def train_twins(
+    images: list[CocoImage], reps: list[int], thumbs: list[FloatArray], cfg: TrainingConfig
+) -> dict[str, int]:
+    """Held-out originals with a near-identical train original (neighbouring video frames)."""
+    held = {i for i, _ in twin_pairs(images, reps, thumbs, cfg)}
+    return dict(Counter(images[i].split for i in held))
 
 
 def sequence_chains(

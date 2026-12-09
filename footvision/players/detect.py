@@ -75,14 +75,27 @@ class RFDETRDetector:
     """
 
     def __init__(
-        self, size: str, weights: Path, device: str, threshold: float, class_name: str = "person"
+        self,
+        size: str,
+        weights: Path,
+        device: str,
+        threshold: float,
+        class_name: str = "person",
+        fine_tuned: bool = False,
     ) -> None:
         try:
             import rfdetr
         except ImportError as exc:  # pragma: no cover - depends on the installed extras
             raise RuntimeError("RF-DETR is not installed; run `uv sync --extra players`") from exc
-        cls: Any = getattr(rfdetr, RFDETR_CLASSES[size])
-        self.model = cls(pretrain_weights=str(weights), device=device)
+        self.model: Any
+        if fine_tuned:
+            # Restores the trained model's own config (class names, input resolution);
+            # `pretrain_weights` would rebuild it at the size's default resolution.
+            base: Any = getattr(rfdetr, "RFDETR")  # noqa: B009 - not in rfdetr's __all__
+            self.model = base.from_checkpoint(str(weights), device=device)
+        else:
+            cls: Any = getattr(rfdetr, RFDETR_CLASSES[size])
+            self.model = cls(pretrain_weights=str(weights), device=device)
         self.threshold = threshold
         self.class_id = model_class_id(self.model.class_names, class_name)
 

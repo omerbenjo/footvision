@@ -258,6 +258,7 @@ class PlayersStage(BaseStage):
             str(pick_device(ctx.options.get("device"))),
             cfg.det_conf,
             class_name=cfg.class_name,
+            fine_tuned=cfg.weights_file is not None,
         )
         dets = detect_video(ctx.video.path, detector, cfg.det_every_frames, cfg.det_batch_size)
         res = track_players(dets, mapper, ctx.config.court.size_m, probe.fps, cfg)

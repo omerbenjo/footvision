@@ -33,5 +33,18 @@ Rules:
 2. Zip it with `cd data/training && zip -qr players_rfdetr.zip players`, then upload it to
    `MyDrive/footvision/`.
 3. Open `training/colab/train_players_rfdetr.ipynb` in Colab (T4 GPU) and choose Run all.
-4. Put the resulting `checkpoint_best_total.pth` into `weights/`. Keep its attribution: the
-   data is CC BY 4.0.
+4. Put the resulting `checkpoint_best_total.pth` at
+   `weights/players_ft/rfdetr-medium-players.pth` (ADR-0030). Keep its attribution: the data
+   is CC BY 4.0.
+
+## Ball-only detector on Colab
+
+1. `uv run footvision train detector --dir data/roboflow/footvolley-ball-detector-v3
+   --class-name ball --work-dir data/training/ball --resolution 640 --dry-run` builds
+   `data/training/ball/`. Train frames near-identical to a valid/test frame are left out
+   (`--no-drop-twins` keeps them).
+2. Zip it with `cd data/training && zip -qr ball_rfdetr.zip ball`, then upload it to
+   `MyDrive/footvision/`.
+3. Open `training/colab/train_ball_rfdetr.ipynb` in Colab (T4 GPU) and choose Run all.
+4. Score the checkpoint with `uv run footvision eval coco-ball --dir
+   data/roboflow/footvolley-ball-detector-v3 --splits test --weights <checkpoint>`.

@@ -392,10 +392,15 @@ def eval_coco_ball_cmd(
     device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
     batch: Annotated[int, typer.Option(min=1)] = 8,
     aspect: Annotated[float, typer.Option(help="Original frame aspect (un-stretch).")] = 16 / 9,
+    weights: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="Fine-tuned checkpoint; default: COCO."),
+    ] = None,
+    class_name: Annotated[str | None, typer.Option(help="Class; default: sports ball.")] = None,
     out: Annotated[Path | None, typer.Option(help="Results JSON.")] = None,
     config: ConfigOpt = None,
 ) -> None:
-    """Zero-shot ball baseline: RF-DETR `sports ball` per frame on a COCO export's originals."""
+    """Ball F1 per frame on a COCO export's originals: COCO `sports ball` or `--weights`."""
     from footvision.evaluation.coco_ball import detect_frames, summarise
     from footvision.paths import weights_dir
     from footvision.players.detect import RFDETRDetector
@@ -408,15 +413,23 @@ def eval_coco_ball_cmd(
     groups = group_copies(images, [thumbnail(im.path, cfg.coco_thumb_px) for im in images], cfg)
     wanted = {s for s in splits.split(",") if s}
     originals = [images[g[0]] for g in groups if not wanted or images[g[0]].split in wanted]
-    weights = verified_path(weights_dir() / RFDETR_SOURCES[model_size].filename)
+    name = class_name or ("ball" if weights else "sports ball")
+    ckpt = weights or verified_path(weights_dir() / RFDETR_SOURCES[model_size].filename)
     detector = RFDETRDetector(
-        model_size, weights, str(pick_device(device)), threshold=0.01, class_name="sports ball"
+        model_size,
+        ckpt,
+        str(pick_device(device)),
+        threshold=0.01,
+        class_name=name,
+        fine_tuned=weights is not None,
     )
     results = detect_frames(originals, detector, aspect, batch)
-    summary = {"dataset": str(dir), "model": f"rf-detr-{model_size} (COCO sports ball)",
-               "originals": len(originals), **summarise(results)}  # fmt: skip
+    model = f"rf-detr-{model_size} ({weights.name if weights else 'COCO'} {name})"
+    summary = {"dataset": str(dir), "model": model, "originals": len(originals),
+               **summarise(results)}  # fmt: skip
     text = json.dumps(summary, indent=2)
-    path = out or Path("eval/results") / f"coco_ball_{dir.name}_rfdetr-{model_size}.json"
+    tag = f"rfdetr-{model_size}" + (f"_{weights.stem}" if weights else "")
+    path = out or Path("eval/results") / f"coco_ball_{dir.name}_{tag}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text + "\n", encoding="utf-8")
     typer.echo(text)
@@ -456,7 +469,9 @@ def eval_coco_players_cmd(
     size = cfg.players.model_size
     name = class_name or ("player" if weights else "person")
     ckpt = weights or verified_path(weights_dir() / RFDETR_SOURCES[size].filename)
-    detector = RFDETRDetector(size, ckpt, str(pick_device(device)), 0.1, class_name=name)
+    detector = RFDETRDetector(
+        size, ckpt, str(pick_device(device)), 0.1, class_name=name, fine_tuned=weights is not None
+    )
     frames = detect_players(originals, detector, aspect, batch)
     tag = f"rfdetr-{size}" + (f"_{weights.stem}" if weights else "")
     summary = {
@@ -540,19 +555,34 @@ def train_detector(
     lr: float = 1e-4,
     device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
     limit: Annotated[int | None, typer.Option(min=1, help="Images per split (smoke run).")] = None,
+    drop_twins: Annotated[
+        bool, typer.Option(help="Leave out train frames near-identical to a valid/test frame.")
+    ] = True,
+    resolution: Annotated[
+        int | None, typer.Option(min=32, help="Square input size; multiple of 32.")
+    ] = None,
     dry_run: Annotated[bool, typer.Option(help="Build the dataset and print the config.")] = False,
+    config: ConfigOpt = None,
 ) -> None:
     """Fine-tune RF-DETR on a COCO export merged into one class (e.g. players only)."""
     import shutil
 
     from footvision.paths import weights_dir
-    from footvision.training.detector import DetectorTraining, merge_classes, train
+    from footvision.training.detector import (
+        DetectorTraining,
+        merge_classes,
+        train,
+        twin_exclusions,
+    )
     from footvision.weights import RFDETR_SOURCES, verified_path
 
+    if resolution is not None and resolution % 32:
+        raise typer.BadParameter("--resolution must be a multiple of 32")
+    exclude = twin_exclusions(dir, _config(config, None).training) if drop_twins else set()
     if work_dir.exists():
         shutil.rmtree(work_dir)
     summary = merge_classes(
-        dir, work_dir, class_name, {k for k in keep.split(",") if k} or None, limit
+        dir, work_dir, class_name, {k for k in keep.split(",") if k} or None, limit, exclude
     )
     spec = DetectorTraining(
         model_size=model_size,
@@ -564,8 +594,15 @@ def train_detector(
         grad_accum_steps=grad_accum_steps,
         lr=lr,
         device=device,
+        resolution=resolution,
     )
-    typer.echo(json.dumps({"dataset": summary, "train": spec.train_kwargs()}, indent=2))
+    report = {
+        "dataset": summary,
+        "dropped_train_twins": len(exclude),
+        "model": {**spec.model_kwargs(), "size": model_size},
+        "train": spec.train_kwargs(),
+    }
+    typer.echo(json.dumps(report, indent=2))
     if not dry_run:
         train(spec)
 

@@ -241,3 +241,17 @@ def test_merge_classes(export: Path, tmp_path: Path) -> None:
     kw = spec.train_kwargs()
     assert kw["dataset_dir"] == str(dst) and kw["device"] == "mps" and kw["tensorboard"] is False
     assert "device" not in DetectorTraining("nano", Path("w.pth"), dst, dst).train_kwargs()
+    assert "resolution" not in DetectorTraining("nano", Path("w.pth"), dst, dst).model_kwargs()
+    hi_res = DetectorTraining("nano", Path("w.pth"), dst, dst, resolution=640)
+    assert hi_res.model_kwargs()["resolution"] == 640
+
+
+def test_twin_exclusions(export: Path, tmp_path: Path) -> None:
+    from footvision.training.detector import merge_classes, twin_exclusions
+
+    drop = twin_exclusions(export, TrainingConfig())
+    assert drop and {split for split, _ in drop} == {"train"}
+    full = merge_classes(export, tmp_path / "full", "ball")
+    kept = merge_classes(export, tmp_path / "kept", "ball", exclude=drop)
+    assert kept["train"]["images"] == full["train"]["images"] - len(drop)
+    assert kept["valid"] == full["valid"] and kept["test"] == full["test"]

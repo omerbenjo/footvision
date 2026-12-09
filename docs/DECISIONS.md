@@ -531,3 +531,26 @@ the first epoch. mAP50-95 rose from 0.76 to 0.81 by epoch 9.
 * The file is not in `weights pull`. Each machine needs a copy at
   `weights/players_ft/rfdetr-medium-players.pth`.
 * Shared weights must credit the dataset (CC BY 4.0, masters-jzkco).
+
+## ADR-0031 — Ball-only detector training set
+
+**Context:** the zero-shot ball baseline (ADR-0029, COCO `sports ball`) has F1 0.68 on the test
+split of footvolley-ball-detector v3 (MIT). The spec target is 0.85. That export is the only
+footvolley ball data we have.
+
+**Decision:** build a one-class `ball` set from it with `train detector` and fine-tune RF-DETR
+medium on Colab (`training/colab/train_ball_rfdetr.ipynb`, 20 epochs).
+* **Twins:** a train frame is dropped, with its augmented copies, when its original is
+  near-identical to a valid or test original (`twin_pairs`, the `coco_twin_*` thresholds).
+  That removes 138 train images and leaves no twins. Valid and test stay unchanged
+  (193 / 116 images), so the test score can be compared with the baseline.
+* **Resolution:** the input is 640 px instead of the default 576. The ball is about 21 px in
+  the 640 px frames, so the image is not shrunk.
+* **Loading:** fine-tuned checkpoints load with `RFDETR.from_checkpoint`, which keeps their
+  class names and resolution. Loading through `pretrain_weights` silently rebuilt the model at
+  576. The players stage uses the same path.
+
+**Open:** the pipeline's `ball` stage is TrackNetV3, which needs runs of consecutive frames.
+This export has few such runs (20 chains of ≥ 8 frames), so it cannot fine-tune TrackNet.
+A single-frame ball detector could serve as pre-annotation for product footage, or as a
+second source next to TrackNet. That choice waits for the test result.
