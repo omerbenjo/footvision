@@ -53,8 +53,26 @@ def coco_class_id(name: str = "person") -> int:
     return next(int(k) for k, v in COCO_CLASSES.items() if v == name)
 
 
+def model_class_id(class_names: Sequence[str], name: str) -> int:
+    """The `class_id` RF-DETR predicts for `name`.
+
+    COCO checkpoints predict COCO category ids (person = 1); a fine-tuned checkpoint
+    predicts the 0-based index into its own `class_names`.
+    """
+    if len(class_names) >= 80:
+        return coco_class_id(name)
+    names = list(class_names)
+    if name not in names:
+        raise ValueError(f"class {name!r} not in checkpoint classes {names}")
+    return names.index(name)
+
+
 class RFDETRDetector:
-    """RF-DETR COCO checkpoint, one class (`person` by default), sha256-verified weights."""
+    """RF-DETR checkpoint, one class kept (`person` by default).
+
+    `weights` is the sha256-verified COCO checkpoint or a fine-tuned one
+    (`footvision train detector`), loaded with weights-only unpickling.
+    """
 
     def __init__(
         self, size: str, weights: Path, device: str, threshold: float, class_name: str = "person"
@@ -66,7 +84,7 @@ class RFDETRDetector:
         cls: Any = getattr(rfdetr, RFDETR_CLASSES[size])
         self.model = cls(pretrain_weights=str(weights), device=device)
         self.threshold = threshold
-        self.class_id = coco_class_id(class_name)
+        self.class_id = model_class_id(self.model.class_names, class_name)
 
     def __call__(self, images: Sequence[Image]) -> list[tuple[FloatArray, FloatArray]]:
         if not images:

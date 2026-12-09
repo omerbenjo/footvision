@@ -210,6 +210,15 @@ def test_player_recall() -> None:
     assert iou_matrix((), xyxy).shape == (0, 2)
 
 
+def test_model_class_id_fine_tuned() -> None:
+    from footvision.players.detect import model_class_id
+
+    assert model_class_id(["player"], "player") == 0
+    assert model_class_id(["ball", "player"], "player") == 1
+    with pytest.raises(ValueError, match="not in checkpoint classes"):
+        model_class_id(["player"], "person")
+
+
 def test_merge_classes(export: Path, tmp_path: Path) -> None:
     from footvision.training.detector import DetectorTraining, merge_classes
 

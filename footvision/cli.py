@@ -431,10 +431,15 @@ def eval_coco_players_cmd(
     device: Annotated[str, typer.Option(help="auto / cpu / mps / cuda")] = "auto",
     batch: Annotated[int, typer.Option(min=1)] = 8,
     aspect: Annotated[float, typer.Option(help="Original frame aspect (un-stretch).")] = 16 / 9,
+    weights: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="Fine-tuned checkpoint; default: COCO."),
+    ] = None,
+    class_name: Annotated[str | None, typer.Option(help="Class to keep; default: person.")] = None,
     out: Annotated[Path | None, typer.Option(help="Results JSON.")] = None,
     config: ConfigOpt = None,
 ) -> None:
-    """Person-detector recall per labelled player class (the players stage's RF-DETR)."""
+    """Player recall per labelled class: COCO person, or a fine-tuned `--weights` checkpoint."""
     from footvision.evaluation.coco_players import detect_players, summarise
     from footvision.paths import weights_dir
     from footvision.players.detect import RFDETRDetector
@@ -449,18 +454,20 @@ def eval_coco_players_cmd(
     wanted = {s for s in splits.split(",") if s}
     originals = [images[g[0]] for g in groups if not wanted or images[g[0]].split in wanted]
     size = cfg.players.model_size
-    weights = verified_path(weights_dir() / RFDETR_SOURCES[size].filename)
-    detector = RFDETRDetector(size, weights, str(pick_device(device)), threshold=0.1)
+    name = class_name or ("player" if weights else "person")
+    ckpt = weights or verified_path(weights_dir() / RFDETR_SOURCES[size].filename)
+    detector = RFDETRDetector(size, ckpt, str(pick_device(device)), 0.1, class_name=name)
     frames = detect_players(originals, detector, aspect, batch)
+    tag = f"rfdetr-{size}" + (f"_{weights.stem}" if weights else "")
     summary = {
         "dataset": str(dir),
-        "model": f"rf-detr-{size} (COCO person)",
+        "model": f"rf-detr-{size} ({weights.name if weights else 'COCO'} {name})",
         "operating_threshold": cfg.players.det_conf,
         "originals": len(originals),
         **summarise(frames),
     }
     text = json.dumps(summary, indent=2)
-    path = out or Path("eval/results") / f"coco_players_{dir.name}_rfdetr-{size}.json"
+    path = out or Path("eval/results") / f"coco_players_{dir.name}_{tag}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text + "\n", encoding="utf-8")
     typer.echo(text)
