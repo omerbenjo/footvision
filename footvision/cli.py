@@ -512,7 +512,7 @@ def broadcast_points(
 ) -> None:
     """Split a broadcast into points from the scoreboard; replays are skipped (ADR-0032)."""
     from footvision.broadcast.points import Point, write_template
-    from footvision.broadcast.run import analyse_timeline, run_timeline
+    from footvision.broadcast.run import analyse_timeline, load_crops, run_timeline, save_crops
     from footvision.config import load_broadcast_file
     from footvision.video import video_ref
 
@@ -520,20 +520,24 @@ def broadcast_points(
     layout = load_broadcast_file(broadcast)
     out = outputs_dir() / video_ref(video).video_id / "broadcast" / "points.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    saved = out.with_name("timeline.json")
+    saved, crops_file = out.with_name("timeline.json"), out.with_name("crops.npz")
     if reuse and saved.is_file():
         timeline = json.loads(saved.read_text(encoding="utf-8"))
+        crops = load_crops(crops_file) if crops_file.is_file() else None
     else:
         timeline = run_timeline(video, layout, cfg)
+        crops = timeline.pop("crops")
         saved.write_text(json.dumps(timeline), encoding="utf-8")
-    report = analyse_timeline(timeline, cfg)
-    out.write_text(json.dumps({"broadcast": layout.name, **report}, indent=2), encoding="utf-8")
+        save_crops(crops_file, crops)
+    report = analyse_timeline(timeline, cfg, crops)
     names = tuple(teams.split("|")) if "|" in teams else ("top row", "bottom row")
+    head = {"broadcast": layout.name, "video": str(video.resolve()), "teams": list(names[:2])}
+    out.write_text(json.dumps({**head, **report}, indent=2), encoding="utf-8")
     if template is not None:
-        points = [Point(**{**p, "before": tuple(p["before"]), "after": tuple(p["after"])})
-                  for p in report["points"]]  # fmt: skip
+        points = [Point.from_report(p) for p in report["points"]]
         write_template(points, (names[0], names[1]), template)
     typer.echo(
+        f"digits read by {report['digit_reader']}; "
         f"{len(report['points'])} points, {report['flagged']} flagged, "
         f"{len(report['ignored_states'])} scoreboard states ignored -> {out}"
     )

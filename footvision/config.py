@@ -213,6 +213,15 @@ class BroadcastConfig(_Section):
     rally_check_min_s: float = Field(default=3.0, ge=0.0)  # shorter rally windows are flagged
     rally_check_max_s: float = Field(default=90.0, gt=0.0)  # and so are longer ones
     missed_point_penalty_s: float = Field(default=20.0, ge=0.0)  # score-chain cost of a jump
+    # Digit templates (ADR-0034)
+    digit_boot_conf: float = Field(default=0.9, ge=0.0, le=1.0)  # OCR reads that become templates
+    digit_min_corr: float = Field(default=0.8, ge=-1.0, le=1.0)  # weaker best match = unreadable
+    digit_k: int = Field(default=5, ge=1)  # nearest templates that vote
+    digit_min_height: float = Field(default=0.3, gt=0.0, le=1.0)  # share of the crop height
+    digit_max_height: float = Field(default=0.9, gt=0.0, le=1.0)
+    digit_max_width: float = Field(default=0.6, gt=0.0, le=1.0)  # share of the crop width
+    overlay_red_min: int = Field(default=140, ge=0, le=255)  # red overlay drawn over the board
+    overlay_red_margin: int = Field(default=60, ge=0, le=255)
 
 
 class PipelineConfig(_Section):

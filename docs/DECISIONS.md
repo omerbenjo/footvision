@@ -661,3 +661,55 @@ Training:
 * **Our broadcasts.** The training footage is daytime, from a camera behind the net line. The
   user's broadcast is at night, from a camera at the post. A few dozen user-labelled frames
   may be needed.
+
+## ADR-0034 — Scoreboard digits by template; checked against the broadcast
+
+**Context:** the user doubted the broadcast analysis. I read the scoreboard by eye every 5 s
+over the whole sample (44 min) and every 1 s in a messy stretch, then compared.
+
+The OCR (ADR-0032) misread this font:
+* `0`: often no reading at all. The opening 0-0 was lost, so the first point was missed.
+* `6` and `8`: sometimes no reading. 3-6 was lost (reported as a 3-5 → 3-7 jump). 5-8 was
+  lost too, and the score chain then took the operator's typo 4-9: two points were credited
+  to the wrong team.
+* `7`: sometimes read as `1`.
+* A video player's red progress bar, drawn over the board in the re-stream, broke readings.
+
+On 1,869 frames with a known score, the OCR gave 1,447 right, 72 wrong and 350 unread.
+
+**Decision:** `broadcast/digits.py` reads every number by template.
+* **Shapes:** each number crop is split into digit shapes. Red overlay pixels are
+  inpainted first.
+* **Templates:** shapes from this broadcast's confident OCR reads (conf ≥
+  `digit_boot_conf`, same digit count). A shape is the vote of its `digit_k` nearest
+  templates, by correlation. A best match below `digit_min_corr` is unreadable, never
+  guessed.
+* **Storage:** the first pass keeps every read crop's shapes in `crops.npz` next to
+  `timeline.json`, so `--reuse` re-reads without decoding the video.
+* **Fallback:** with no templates, the OCR values stay. The report says which reader was used.
+
+Two fixes in the same pass:
+* A score seen in n samples lasted n / `sample_fps` s, not (n−1) / `sample_fps`. The final
+  13-18 was on screen for 1.6 s and was being dropped.
+* **Rally window:** the rally is the latest stretch of live footage of at least
+  `rally_check_min_s` before the score changed. When the board was updated only after the
+  replay, the window used to be the instant between the replay and the change.
+
+**Result on the sample:**
+* Templates gave 1,635 right, 5 "wrong" and 229 unread. The 5 are my own 5-s grid near score
+  changes.
+* All 61 points are found, with the score sequence equal to the manual reading. Set 1's last
+  point (12-18) is never shown, so it is inferred and flagged.
+* 6 points are flagged.
+
+**Open:**
+* **Rally windows hold the rally, but are wide.** In a frame check (start, middle and end of
+  every window), many windows also hold close-ups and dead-ball time between rallies.
+  Telling the main side camera apart from other shots comes next, before any attack
+  analysis.
+
+**Local viewer:** `cd web && npm run dev`, then http://localhost:5173/#/local. It is
+dev-only and needs no API or login. It shows:
+* the score;
+* every point on the video;
+* the user's right/wrong marks, written to `outputs/<id>/broadcast/review.json`.

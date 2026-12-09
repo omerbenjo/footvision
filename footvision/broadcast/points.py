@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import csv
 import itertools
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +74,13 @@ class Point:
     rally_end_s: float | None
     note: str = ""
 
+    @classmethod
+    def from_report(cls, d: dict[str, Any]) -> Point:
+        """A Point back from its points.json entry (extra keys such as note_he are skipped)."""
+        keys = {f.name for f in fields(cls)}
+        kept = {k: v for k, v in d.items() if k in keys}
+        return cls(**{**kept, "before": tuple(d["before"]), "after": tuple(d["after"])})
+
 
 @dataclass(frozen=True)
 class Segment:
@@ -92,20 +99,34 @@ def segments(wipes: list[Wipe], cfg: BroadcastConfig) -> list[Segment]:
 
 
 def rally_window(
-    change: float, prev_change: float | None, segs: list[Segment]
+    change: float, prev_change: float | None, segs: list[Segment], min_live: float = 0.0
 ) -> tuple[float | None, float]:
-    """Live footage after `prev_change` up to `change` (or to the replay `change` falls in)."""
+    """The latest stretch of live footage of at least `min_live` s after `prev_change` and
+    before the score changed (or before the replay the change falls in). Operators sometimes
+    update the board only after the replay; the moment of live footage between the replay and
+    the change is then not the rally. Start is None when nothing bounds the window."""
     end = change
     for seg in segs:
         if seg.replay and seg.start - 1.0 <= change <= seg.end:
             end = seg.start  # the score was updated during the replay
             break
-    live_start = None
-    for k, seg in enumerate(segs):  # live footage resumes after the last replay before `end`
-        if seg.replay and seg.end <= end:
-            live_start = segs[k + 1].start if k + 1 < len(segs) else seg.end
-    starts = [x for x in (live_start, prev_change) if x is not None and x < end]
-    return (max(starts) if starts else None), end
+    pieces: list[tuple[float | None, float]] = []
+    cursor = prev_change
+    for k, seg in enumerate(segs):  # live = between replays (and their wipes), in the window
+        if not seg.replay or seg.end <= (cursor if cursor is not None else -1e18):
+            continue
+        if seg.start >= end:
+            break
+        before = segs[k - 1].end if k > 0 else seg.start  # where the opening wipe began
+        if cursor is None or before > cursor:
+            pieces.append((cursor, min(before, end)))
+        cursor = segs[k + 1].start if k + 1 < len(segs) else seg.end  # after the closing wipe
+    if cursor is None or cursor < end:
+        pieces.append((cursor, end))
+    for start, stop in reversed(pieces):
+        if start is None or stop - start >= min_live:
+            return start, stop
+    return pieces[-1]
 
 
 def build_points(
@@ -133,7 +154,7 @@ def build_points(
             note = f"score jumped {before[0]}-{before[1]} -> {after[0]}-{after[1]}"
         if any(prev_change is not None and prev_change < s.start < change for s in ignored):
             note = (note + "; " if note else "") + "scoreboard corrected here: check"
-        start, end = rally_window(change, prev_change, segs)
+        start, end = rally_window(change, prev_change, segs, cfg.rally_check_min_s)
         length = None if start is None else end - start
         if length is None or not cfg.rally_check_min_s <= length <= cfg.rally_check_max_s:
             note = (note + "; " if note else "") + "rally window unclear: check"
@@ -201,7 +222,7 @@ def points_report(
     points: list[Point], ignored: list[ScoreState], wipes: list[Wipe]
 ) -> dict[str, Any]:
     return {
-        "points": [asdict(p) for p in points],
+        "points": [{**asdict(p), "note_he": note_he(p.note)} for p in points],
         "ignored_states": [asdict(s) for s in ignored],
         "wipes": [asdict(w) for w in wipes],
         "flagged": sum(1 for p in points if p.note),

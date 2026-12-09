@@ -1,9 +1,10 @@
 """Scoreboard reading: per sampled frame, is the scoreboard on screen and what does it show.
 
 Digits are read with an OCR model (`DigitReader`); a crop is re-read only when its pixels
-change, so a 45-minute match needs a few thousand OCR calls. Single frames are noisy
-(compression, overlapping graphics, operator typos), so `stable_states` keeps only scores
-that stay on screen for `broadcast.min_state_s`.
+change, so a 45-minute match needs a few thousand OCR calls. Each read crop is also kept as
+digit shapes (`CropRead`), so `run.relabel` can re-read every frame with digit templates.
+Single frames are noisy (compression, overlapping graphics, operator typos), so
+`stable_states` keeps only scores that stay on screen for `broadcast.min_state_s`.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from footvision.broadcast.digits import CropRead, segment
 from footvision.config import Box, BroadcastConfig, ScoreboardLayout
 
 Image = NDArray[np.uint8]
@@ -79,6 +81,7 @@ class ScoreFrame:
     visible: bool
     points: tuple[int | None, int | None] = (None, None)
     sets: tuple[int | None, int | None] = (None, None)
+    crops: tuple[int, int, int, int] = (-1, -1, -1, -1)  # CropRead ids: points a, b; sets a, b
 
 
 class ScoreboardReader:
@@ -89,14 +92,16 @@ class ScoreboardReader:
     ) -> None:
         self.layout, self.reader, self.cfg = layout, reader, cfg
         self.logo = zscore(crop(reference, layout.logo))
-        self._last: dict[str, tuple[NDArray[np.float32], int | None]] = {}
+        self._last: dict[str, tuple[NDArray[np.float32], int | None, int]] = {}
+        self.crops: list[CropRead] = []
         self.ocr_calls = 0
 
     def visible(self, frame: Image) -> bool:
         corr = float(zscore(crop(frame, self.layout.logo)) @ self.logo) / self.logo.size
         return corr >= self.cfg.logo_min_corr
 
-    def _number(self, key: str, image: Image, invert: bool) -> int | None:
+    def _number(self, key: str, image: Image, invert: bool) -> tuple[int | None, int]:
+        """The OCR's value and the id of the CropRead behind it."""
         grey = cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_BGR2GRAY).astype(np.float32)
         last = self._last.get(key)
         if (
@@ -104,24 +109,30 @@ class ScoreboardReader:
             and last[0].shape == grey.shape
             and float(np.abs(grey - last[0]).mean()) <= self.cfg.crop_change
         ):
-            return last[1]
+            return last[1], last[2]
         text, conf = self.reader(prepare(image, self.cfg.ocr_scale, invert))
         self.ocr_calls += 1
         value = parse_number(text, conf, self.cfg.ocr_min_conf)
-        self._last[key] = (grey, value)
-        return value
+        self.crops.append(CropRead(segment(image, invert, self.cfg), text, conf))
+        self._last[key] = (grey, value, len(self.crops) - 1)
+        return value, len(self.crops) - 1
 
     def read(self, t: float, frame: Image) -> ScoreFrame:
         if not self.visible(frame):
             return ScoreFrame(t, False)
         lay = self.layout
-        pa, pb = (self._number(f"p{i}", crop(frame, b), False) for i, b in enumerate(lay.points))
+        (pa, ia), (pb, ib) = (
+            self._number(f"p{i}", crop(frame, b), False) for i, b in enumerate(lay.points)
+        )
         sets: tuple[int | None, int | None] = (None, None)
+        ids = [-1, -1]
         if lay.sets is not None:
             inv = lay.sets_light_on_dark
-            sa, sb = (self._number(f"s{i}", crop(frame, b), inv) for i, b in enumerate(lay.sets))
-            sets = (sa, sb)
-        return ScoreFrame(t, True, (pa, pb), sets)
+            (sa, ja), (sb, jb) = (
+                self._number(f"s{i}", crop(frame, b), inv) for i, b in enumerate(lay.sets)
+            )
+            sets, ids = (sa, sb), [ja, jb]
+        return ScoreFrame(t, True, (pa, pb), sets, (ia, ib, ids[0], ids[1]))
 
 
 @dataclass(frozen=True)
@@ -150,11 +161,18 @@ def stable_states(frames: Iterable[ScoreFrame], cfg: BroadcastConfig) -> list[Sc
             runs[-1] = (start, f.t, pts, [*sets, f.sets])
         else:
             runs.append((f.t, f.t, (a, b), [f.sets]))
+    # A run's last sample stands for one sampling interval, so a score seen in n samples was
+    # on screen for about n / sample_fps seconds.
+    step = 1.0 / cfg.sample_fps
+
+    def lasted(run: tuple[float, float, Pair, list[tuple[int | None, int | None]]]) -> float:
+        return run[1] - run[0] + step
+
     # A short run between two runs of the same score is a glitch: drop it, join the two.
     i = 1
     while i < len(runs) - 1:
         prev_run, run, next_run = runs[i - 1], runs[i], runs[i + 1]
-        short = run[1] - run[0] < cfg.min_state_s
+        short = lasted(run) < cfg.min_state_s
         if short and prev_run[2] == next_run[2] and next_run[0] - prev_run[1] <= cfg.state_gap_s:
             runs[i - 1 : i + 2] = [
                 (prev_run[0], next_run[1], prev_run[2], prev_run[3] + next_run[3])
@@ -163,8 +181,9 @@ def stable_states(frames: Iterable[ScoreFrame], cfg: BroadcastConfig) -> list[Sc
         else:
             i += 1
     out: list[ScoreState] = []
-    for start, end, pts, sets in runs:
-        if end - start < cfg.min_state_s:
+    for run in runs:
+        start, end, pts, sets = run
+        if lasted(run) < cfg.min_state_s:
             continue
         known = Counter(s for s in sets if None not in s).most_common(1)
         sets_seen = known[0][0] if known else (None, None)

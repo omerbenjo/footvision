@@ -82,7 +82,7 @@ def test_parse_number() -> None:
 
 def test_reader_reads_and_caches() -> None:
     reader = ScoreboardReader(LAYOUT, frame(0, 0), fake_reader, CFG)
-    assert reader.read(0.0, frame(3, 5)) == ScoreFrame(0.0, True, (3, 5))
+    assert reader.read(0.0, frame(3, 5)) == ScoreFrame(0.0, True, (3, 5), crops=(0, 1, -1, -1))
     calls = reader.ocr_calls
     assert reader.read(0.2, frame(3, 5, seed=1)).points == (3, 5)
     assert reader.ocr_calls == calls  # digits unchanged: no new OCR
@@ -132,9 +132,12 @@ def test_build_points_sets_jumps_and_rallies() -> None:
 def test_segments_alternate() -> None:
     segs = segments([Wipe(0, 1), Wipe(30, 31), Wipe(40, 41), Wipe(45, 46), Wipe(80, 81)], CFG)
     assert [s.replay for s in segs] == [False, True, False, False]
-    assert (
-        rally_window(500, None, segs) == (81 - 35, 500) or rally_window(500, None, segs)[1] == 500
-    )
+    # live footage resumes after the replay 31-40 and its closing wipe (40-41)
+    assert rally_window(500, None, segs) == (41, 500)
+    assert rally_window(35, 10, segs) == (10, 31)  # change during the replay
+    # the board changed 1 s after the replay ended: the rally is the live footage before it
+    assert rally_window(42, 5, segs, min_live=3) == (5, 30)
+    assert rally_window(42, 5, segs) == (41, 42)
 
 
 def test_wipes() -> None:
@@ -162,8 +165,8 @@ def test_analyse_and_template(tmp_path: Path) -> None:
     assert not any("jumped" in p["note"] or "corrected" in p["note"] for p in report["points"])
     from footvision.broadcast.points import Point
 
-    pts = [Point(**{**p, "before": tuple(p["before"]), "after": tuple(p["after"])})
-           for p in report["points"]]  # fmt: skip
+    pts = [Point.from_report(p) for p in report["points"]]
+    assert all("note_he" in p for p in report["points"])
     out = write_template(pts, ("A", "B"), tmp_path / "t.csv")
     rows = list(csv.reader(out.open(encoding="utf-8-sig")))
     assert len(rows) == 3 and rows[1][4] == "A" and rows[2][4] == "B"
