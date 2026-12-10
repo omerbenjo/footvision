@@ -35,6 +35,27 @@ export interface Tags {
   points: Record<string, PointTags>;
 }
 
+/** Automatic tagging (`footvision broadcast attacks`): same shape, plus when and how sure. */
+export interface AutoAttack extends Attack {
+  t: number; // seconds into the video (the touch, else the net crossing)
+  unsure: string[]; // reasons, in Hebrew; empty = confident
+}
+
+export interface AutoTags {
+  players: Player[];
+  points: Record<string, { attacks: AutoAttack[] }>;
+  note_he?: string;
+}
+
+/** Auto tags as plain tags (for the summary or to copy into the user's own tagging). */
+export function plainTags(auto: AutoTags, players: Player[]): Tags {
+  const points: Record<string, PointTags> = {};
+  for (const [k, v] of Object.entries(auto.points)) {
+    points[k] = { attacks: v.attacks.map(({ player, outcome, defended }) => ({ player, outcome, defended })) };
+  }
+  return { players, points };
+}
+
 /** Two players per team from "A e B" style names; the user can rename them. */
 export function defaultPlayers(teams: [string, string]): Player[] {
   return teams.flatMap((t, team) => {

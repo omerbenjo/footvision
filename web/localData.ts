@@ -1,7 +1,7 @@
 // Dev-server only: serves local analysis results to the #/local screens, with no API, login
 // or Docker. Reads outputs/<id>/broadcast/points.json, streams the match video it names
 // (only from the project's data/ folder) and stores review marks and attack tags next to
-// the results (review.json, tags.json).
+// the results (review.json, tags.json); tags_auto.json (automatic tagging) is read-only.
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -89,6 +89,10 @@ export function localData(root: string): Plugin {
               return sendJson(res, 404, { detail: "video not found under data/" });
             }
             return streamVideo(req, res, video);
+          }
+          if (what === "tags_auto") {
+            const file = path.join(outputs, id, "broadcast", "tags_auto.json");
+            return sendJson(res, 200, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
           }
           if (what === "review" || what === "tags") {
             const file = path.join(outputs, id, "broadcast", `${what}.json`);

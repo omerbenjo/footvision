@@ -677,6 +677,207 @@ def broadcast_detect(
         typer.echo(f"{key}: {len(frames)} frames in {time.time() - t0:.0f}s", err=False)
 
 
+def _broadcast_base(video: Path) -> Path:
+    from footvision.video import video_ref
+
+    return outputs_dir() / video_ref(video).video_id / "broadcast"
+
+
+@broadcast_app.command("pano")
+def broadcast_pano(
+    video: VideoOpt,
+    broadcast: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, help="configs/broadcast/<name>.yaml")
+    ],
+    only: Annotated[str, typer.Option(help="Points to run, e.g. '1-3,2-10'; empty = all.")] = "",
+    config: ConfigOpt = None,
+) -> None:
+    """Main-camera frames registered to one reference frame + a panorama (ADR-0038); run
+    after `broadcast detect`. Mark the court on pano/mean.jpg, then `broadcast court`.
+    Finished steps and points are skipped, so the run can stop and resume."""
+    import multiprocessing
+
+    import cv2
+
+    from footvision.broadcast.frames import sample_frames
+    from footvision.broadcast.pano import (
+        SIZE,
+        Features,
+        Registrar,
+        canvas_of,
+        frames_job,
+        load_seconds,
+        overlay_mask,
+        panorama,
+        read_image,
+        register_seconds,
+        save_seconds,
+    )
+    from footvision.config import load_broadcast_file
+
+    cfg = _config(config, None).broadcast
+    layout = load_broadcast_file(broadcast)
+    base = _broadcast_base(video)
+    report = json.loads((base / "points.json").read_text(encoding="utf-8"))
+    if not any(p.get("live") for p in report["points"]):
+        raise typer.BadParameter("run `broadcast shots` first: points.json has no live stretches")
+    pano_dir = base / "pano"
+    sec_dir = pano_dir / "sec"
+    sec_dir.mkdir(parents=True, exist_ok=True)
+    runs = sorted({(int(a), int(b)) for p in report["points"] for a, b in p.get("live", [])})
+    live_s = {s for a, b in runs for s in range(a, b)}
+    if not all((sec_dir / f"{s:05d}.jpg").is_file() for s in live_s):
+        for t, frame in sample_frames(video, 1.0, SIZE):
+            s = round(t)
+            if s in live_s:
+                cv2.imwrite(str(sec_dir / f"{s:05d}.jpg"), frame)
+        typer.echo(f"seconds: {len(live_s)} live seconds saved")
+    mask = overlay_mask(layout.masks, layout.frame_size)
+    sec_file = pano_dir / "seconds.npz"
+    if not sec_file.is_file():
+        reg = Registrar(mask, cfg.pano_features, cfg.pano_ratio, cfg.pano_ransac_px,
+                        cfg.pano_min_inliers)  # fmt: skip
+
+        def feats(s: int) -> Features | None:
+            path = sec_dir / f"{s:05d}.jpg"
+            return reg.features(read_image(path, grey=True)) if path.is_file() else None
+
+        ref = cfg.pano_ref_s if cfg.pano_ref_s is not None else runs[0][0]
+        hs = register_seconds(runs, ref, feats, reg.match, cfg.pano_keyframes)
+        save_seconds(sec_file, ref, hs)
+        typer.echo(f"seconds: {len(hs)} of {len(live_s)} registered to second {ref}")
+    ref, hs = load_seconds(sec_file)
+    canvas_file = pano_dir / "canvas.json"
+    if not canvas_file.is_file():
+        shift, size = canvas_of(hs.values())
+        imgs = ((read_image(sec_dir / f"{s:05d}.jpg"), h)
+                for k, (s, h) in enumerate(sorted(hs.items())) if k % 2 == 0)  # fmt: skip
+        cv2.imwrite(str(pano_dir / "mean.jpg"), panorama(imgs, mask, shift, size))
+        doc = {"ref_s": ref, "offset": [-shift[0, 2], -shift[1, 2]], "size": list(size)}
+        canvas_file.write_text(json.dumps(doc), encoding="utf-8")
+        typer.echo(f"panorama: {pano_dir / 'mean.jpg'} ({size[0]}x{size[1]})")
+    wanted = {s.strip() for s in only.split(",") if s.strip()}
+    params = {"features": float(cfg.pano_frame_features), "ratio": cfg.pano_ratio,
+              "ransac_px": cfg.pano_ransac_px, "min_inliers": float(cfg.pano_frame_min_inliers),
+              "fps": cfg.detect_fps}  # fmt: skip
+    jobs = []
+    for p in report["points"]:
+        key = f"{p['set_no']}-{p['number']}"
+        out = pano_dir / "frames" / f"{key}.npz"
+        if (wanted and key not in wanted) or (not wanted and out.is_file()) or not p.get("live"):
+            continue
+        jobs.append((key, str(video.resolve()), p["live"], sec_dir, out, mask, params))
+    with multiprocessing.get_context("spawn").Pool(cfg.pano_workers) as pool:
+        for key, ok, n in pool.imap_unordered(frames_job, jobs):
+            typer.echo(f"{key}: {ok} / {n} frames registered")
+
+
+@broadcast_app.command("court")
+def broadcast_court(
+    video: VideoOpt,
+    corners: Annotated[
+        str,
+        typer.Option(
+            help="Court corners on pano/mean.jpg: near-left; near-right; far-right; "
+            "far-left, as 'x,y;x,y;x,y;x,y'."
+        ),
+    ],
+    config: ConfigOpt = None,
+) -> None:
+    """Court on the panorama (ADR-0038): writes pano/court.json and pano/court.jpg to check."""
+    import cv2
+    import numpy as np
+
+    from footvision.broadcast.autotag import court_from_canvas, save_court
+    from footvision.broadcast.pano import apply, read_image
+
+    cfg = _config(config, None).broadcast
+    pano_dir = _broadcast_base(video) / "pano"
+    canvas_file = pano_dir / "canvas.json"
+    if not canvas_file.is_file():
+        raise typer.BadParameter("run `broadcast pano` first: pano/canvas.json is missing")
+    try:
+        pts = [tuple(float(v) for v in c.split(",")) for c in corners.split(";")]
+    except ValueError as e:
+        raise typer.BadParameter(f"corners: {e}") from e
+    if len(pts) != 4 or any(len(c) != 2 for c in pts):
+        raise typer.BadParameter("corners: four 'x,y' pairs separated by ';'")
+    quad = [(c[0], c[1]) for c in pts]
+    off = json.loads(canvas_file.read_text(encoding="utf-8"))["offset"]
+    court = court_from_canvas(quad, (off[0], off[1]), cfg.court_half_m)
+    save_court(pano_dir / "court.json", court, quad)
+    img = read_image(pano_dir / "mean.jpg")
+    inv = np.linalg.inv(court.h_from_ref)
+    for x in np.linspace(-1, 1, 5):  # baselines, net, middle of each half
+        line = apply(inv, [(x, 0.0), (x, 1.0)]) - off
+        cv2.line(
+            img, tuple(int(v) for v in line[0]), tuple(int(v) for v in line[1]), (0, 0, 255), 2
+        )
+    for y in (0.0, 1.0):
+        line = apply(inv, [(-1.0, y), (1.0, y)]) - off
+        cv2.line(
+            img, tuple(int(v) for v in line[0]), tuple(int(v) for v in line[1]), (0, 0, 255), 2
+        )
+    cv2.imwrite(str(pano_dir / "court.jpg"), img)
+    typer.echo(f"{pano_dir / 'court.json'}; check the lines on {pano_dir / 'court.jpg'}")
+
+
+@broadcast_app.command("attacks")
+def broadcast_attacks(
+    video: VideoOpt,
+    broadcast: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, help="configs/broadcast/<name>.yaml")
+    ],
+    config: ConfigOpt = None,
+) -> None:
+    """Automatic attack tags (ADR-0039) from detections, registered frames and the court:
+    writes pano/events.json and tags_auto.json (shown in the local viewer's 'automatic')."""
+    from collections import Counter
+
+    from footvision.broadcast.autotag import (
+        auto_tags,
+        build_frames,
+        events_json,
+        load_court,
+        point_events,
+        rules,
+    )
+    from footvision.broadcast.detect import point_file
+    from footvision.broadcast.pano import load_frames
+    from footvision.config import load_broadcast_file
+
+    cfg = _config(config, None).broadcast
+    layout = load_broadcast_file(broadcast)
+    base = _broadcast_base(video)
+    court_file = base / "pano" / "court.json"
+    if not court_file.is_file():
+        raise typer.BadParameter("run `broadcast court` first: pano/court.json is missing")
+    court = load_court(court_file)
+    report = json.loads((base / "points.json").read_text(encoding="utf-8"))
+    r = rules(cfg)
+    events = {}
+    for p in report["points"]:
+        key = f"{p['set_no']}-{p['number']}"
+        det_file = point_file(base / "detections", p)
+        reg_file = base / "pano" / "frames" / f"{key}.npz"
+        if not det_file.is_file() or not reg_file.is_file():
+            continue
+        det = json.loads(det_file.read_text(encoding="utf-8"))
+        stretches = build_frames(det, load_frames(reg_file), court, layout.masks, cfg)
+        events[key] = point_events(stretches, r)
+    (base / "pano" / "events.json").write_text(json.dumps(events_json(events)), encoding="utf-8")
+    tags_file = base / "tags.json"
+    manual = json.loads(tags_file.read_text(encoding="utf-8")) if tags_file.is_file() else {}
+    doc, stats = auto_tags(report["points"], events, manual.get("players") or [], cfg)
+    (base / "tags_auto.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1),
+                                         encoding="utf-8")  # fmt: skip
+    kinds = Counter(e.kind for v in events.values() for e in v)
+    typer.echo(f"{len(events)} points; crossings {dict(kinds)}; {dict(stats)}")
+    typer.echo(f"team 0 side at set start, votes: {doc['team0_side_votes']}")
+    if not manual.get("players"):
+        typer.echo("no players in tags.json: name the four players in the viewer, then re-run")
+
+
 # ----------------------------------------------------------------------------- train
 ManifestDefault = Path("eval/manifest.yaml")
 

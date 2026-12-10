@@ -814,3 +814,82 @@ detector (ADR-0035) on each point's live stretches.
 camera position as our broadcast (at the net line, behind the near post, referee in
 front), but by day. The full Colab run is needed before zones and the 1.5 m rule can be
 measured.
+
+## ADR-0038 — Court from a panorama of the main camera (automatic tagging, step 3)
+
+**Context:** zones and the 1.5 m rule need court positions for every detection frame. The
+main camera pans and zooms all the time, and usually shows half the court, so the four
+corners are rarely in one frame. Court keypoints (ADR-0033) are filmed by day; our match is
+at night. Blue court lines alone were too sparse to calibrate single frames.
+
+**Decision:** the main camera stays on one tripod and only pans and zooms, so its frames are
+related by homographies (`footvision/broadcast/pano.py`, `broadcast pano`):
+1. **Seconds:** each live second (960x540, overlays masked) is matched to a reference
+   second with SIFT, a ratio test and RANSAC (≥ 40 inliers). When that fails it is matched
+   through the previous second, else through a recent keyframe.
+2. **Panorama:** the registered seconds are averaged into one image of the whole court
+   (`pano/mean.jpg`).
+3. **Court:** its four corners are marked by eye on the panorama, once per match
+   (`broadcast court --corners`). That gives one homography from the reference frame to court
+   units: x from -1 to 1 along the length (net at 0), y from 0 (near sideline) to 1 (far
+   sideline). `pano/court.jpg` draws the lines back for checking.
+4. **Frames:** each detection frame (10 fps) is matched to the nearest registered second
+   (≥ 30 inliers), else to the previous frame (`pano/frames/<point>.npz`).
+
+The net plane is the court's x = 0, projected through the reference frame. The camera
+stands at the net line, so it projects close to a line in the image. A ball's side of the
+net comes from that line, which works for a ball in the air too.
+
+**First match (OBOKqIG2syQ):** about 99% of live seconds registered (reference second 135).
+The projected near sideline and baselines match the visible lines.
+
+**Limits:**
+* **Far sideline:** it is hard to see on the panorama. It was placed from the baselines and
+  the net midpoint, and the far post lands at y ≈ 1.3, so the court may be drawn too
+  shallow.
+* **Half-court length:** `court_half_m` is assumed to be 9 m. This was not checked for this
+  tournament; the spec allows 8–9 m. It only scales the distance from the net.
+* **No checks for other cameras:** registration fails on other cameras and on replays.
+  Those are already outside the live stretches (ADR-0036).
+* **Supersedes** ADR-0037's plan to wait for the court keypoints model.
+
+## ADR-0039 — Attacks from detections on the court (automatic tagging, step 4)
+
+**Decision:** `broadcast attacks` (`footvision/broadcast/attacks.py`, `autotag.py`) writes
+`tags_auto.json` in the tag screen's format. Each attack carries its time and the reasons it
+may be wrong. The local viewer shows it next to the manual tags (toggle "התיוג שלי /
+אוטומטי"), and a point's suggestions can be copied into the manual tags.
+
+**Per live stretch:**
+1. **Ball:**
+   * Candidates are dropped when they are unsure, the wrong size, inside an overlay, or at a
+     spot that recurs in the image or on the panorama (crowd heads, logos).
+   * A Viterbi pass then picks one ball per frame (confidence against image speed).
+2. **Crossings:** consecutive tracked frames on opposite sides of the net.
+3. **Sender:** the player on the sending side whose box is closest to the ball in the second
+   before the crossing. Their feet give the distance from the net:
+   * ≤ 1.5 m: an attack;
+   * further: a free ball;
+   * behind the baseline on the first crossing: the serve.
+4. **Outcome:**
+   * the nearest receiving player the ball reaches: dug, zoned where that player stands;
+   * else the ball's lowest point on the receiving side: a zone or out.
+   * Zones are those of the tag screen: 1–3 short, 4–6 deep; line / middle / cross from the
+     attacker's lateral side.
+
+**Per match:**
+* **The serve:** the first crossing of a point's rally window is taken as the serve and not
+  tagged.
+* **Team sides:** voted per set. The serve belongs to the previous point's winner. An attack
+  that lands untouched in the court and ends the point belongs to the winner. Sides change
+  every 6 points.
+* **Player inside a team:** guessed from the side of the court they stand on and always
+  flagged ("איזה מבין שני השחקנים: ניחוש").
+
+**Also flagged:**
+* a weak side vote, below 2:1 or fewer than 3 votes ("איזו קבוצה: לא בטוח");
+* a distance from the net within 0.5 m of the 1.5 m limit.
+
+**Status:** not measured against manual tags. On point 1-11 a shark attack tagged by hand
+(zone 6) was not found as an attack. Many crossings have no sender, mostly serves seen after
+the kick. Accuracy needs manually tagged points as ground truth before the counts are used.

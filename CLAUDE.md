@@ -65,6 +65,10 @@ uv run footvision train court-set                                # court keypoin
 uv run footvision broadcast points --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml \
     [--teams "A|B" --template data/annotations/x.csv]
 uv run footvision broadcast shots --video data/raw/x.mp4 --labels data/annotations/x_shots.txt  # rally windows from main-camera shots (ADR-0036)
+uv run footvision broadcast detect --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml   # players + ball (ADR-0037)
+uv run footvision broadcast pano --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml     # frames -> panorama (ADR-0038)
+uv run footvision broadcast court --video data/raw/x.mp4 --corners "x,y;x,y;x,y;x,y"   # corners on pano/mean.jpg
+uv run footvision broadcast attacks --video data/raw/x.mp4 --broadcast configs/broadcast/<name>.yaml  # tags_auto.json (ADR-0039)
 cd web && npm run dev    # then http://localhost:5173/#/local: points on video + review (dev only, no API)
 
 # infra / API / worker

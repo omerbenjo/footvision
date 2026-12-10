@@ -158,3 +158,11 @@ button.zone.shark { background: #ffd6d6; } button.zone.shark:hover:not(:disabled
 input.name { border: 1px solid transparent; background: transparent; font-weight: 600; width: 9rem; }
 input.name:hover, input.name:focus { border-color: #c8c2b4; background: white; }
 .small-print { font-size: 0.82rem; line-height: 1.5; }
+
+/* automatic tagging */
+.auto-suggest { border: 1px dashed #b9c6d3; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: #f7fafc; }
+.auto-suggest li.unsure { opacity: 0.85; }
+.linkish { background: none; border: none; color: #1f6f8b; padding: 0 4px; cursor: pointer; text-decoration: underline; font: inherit; }
+.seg { display: inline-flex; margin-inline-end: 10px; border: 1px solid #c9d3dc; border-radius: 8px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; padding: 3px 10px; background: white; }
+.seg button.on { background: #17485c; color: white; }

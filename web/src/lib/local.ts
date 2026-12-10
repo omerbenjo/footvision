@@ -1,5 +1,5 @@
 // Local analysis results (served by web/localData.ts in `npm run dev`), and pure helpers.
-import type { Tags } from "./tags";
+import type { AutoTags, Tags } from "./tags";
 
 export interface LocalPoint {
   set_no: number;
@@ -55,6 +55,7 @@ export const local = {
   },
   videoUrl: (id: string) => `${BASE}/${id}/video`,
   tags: (id: string) => get<Partial<Tags>>(`${id}/tags`),
+  autoTags: (id: string) => get<Partial<AutoTags>>(`${id}/tags_auto`),
   saveTags: async (id: string, tags: Tags) => {
     const r = await fetch(`${BASE}/${id}/tags`, {
       method: "PUT",

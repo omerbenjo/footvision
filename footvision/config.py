@@ -243,6 +243,40 @@ class BroadcastConfig(_Section):
         default="125b7117c9d6f527e0d69a372c6308c8b5626c98e7843d72a6e1bc438d248dcf",
         pattern=r"^[0-9a-f]{64}$",
     )
+    # Panorama registration of the main camera (ADR-0038)
+    pano_ref_s: int | None = Field(default=None, ge=0)  # reference second; None = first live
+    pano_features: int = Field(default=2500, ge=100)  # SIFT features per registered second
+    pano_frame_features: int = Field(default=1500, ge=100)  # per detection frame
+    pano_ratio: float = Field(default=0.75, gt=0.0, lt=1.0)  # Lowe ratio test
+    pano_ransac_px: float = Field(default=3.0, gt=0.0)
+    pano_min_inliers: int = Field(default=40, ge=8)  # second to second
+    pano_frame_min_inliers: int = Field(default=30, ge=8)  # frame to second / previous frame
+    pano_keyframes: int = Field(default=40, ge=0)  # recent keyframes tried when chaining fails
+    pano_workers: int = Field(default=6, ge=1)  # processes registering points' frames
+    # Attacks from detections on the court (ADR-0039)
+    court_half_m: float = Field(default=9.0, gt=0.0)  # half-court length assumed in metres
+    ball_min_conf: float = Field(default=0.15, ge=0.0, le=1.0)
+    ball_size_px: tuple[float, float] = (8.0, 90.0)  # ball box side range, detection pixels
+    ball_static_px: float = Field(default=6.0, ge=0.0)  # same image spot ...
+    ball_static_share: float = Field(default=0.25, gt=0.0, le=1.0)  # ... in this share of frames
+    ball_static_ref_px: float = Field(default=5.0, ge=0.0)  # same panorama spot ...
+    ball_static_ref_n: int = Field(default=3, ge=1)  # ... in this many other frames ...
+    ball_static_ref_dt_s: float = Field(default=0.5, ge=0.0)  # ... further apart than this
+    ball_max_speed_px: float = Field(default=2500.0, gt=0.0)  # image px/s between frames
+    ball_miss_cost: float = Field(default=2.5, ge=0.0)  # Viterbi cost of a frame without ball
+    player_min_conf: float = Field(default=0.5, ge=0.0, le=1.0)
+    player_court_x: float = Field(default=1.3, gt=0.0)  # feet beyond |x| are not players
+    player_court_y: tuple[float, float] = (-0.25, 1.3)
+    referee_box: tuple[float, float] = (0.25, 0.02)  # |x| below and y below = the referee
+    attack_max_m: float = Field(default=1.5, gt=0.0)  # sent from this close to the net = attack
+    attack_near_m: float = Field(default=0.5, ge=0.0)  # flagged when this close to that limit
+    serve_min_x: float = Field(default=0.85, gt=0.0)  # first crossing sent from beyond = serve
+    touch_max: float = Field(default=0.35, gt=0.0)  # ball to box, in box heights
+    touch_before_s: float = Field(default=1.0, gt=0.0)  # sender looked for before a crossing
+    deep_from: float = Field(default=0.5, gt=0.0, lt=1.0)  # share of the half-court
+    out_tol: float = Field(default=0.03, ge=0.0)  # landing tolerance outside the lines
+    side_vote_ratio: float = Field(default=2.0, ge=1.0)  # team side is sure with this majority
+    side_vote_min: int = Field(default=3, ge=1)  # and this many votes
 
 
 class PipelineConfig(_Section):

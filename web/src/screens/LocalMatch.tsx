@@ -12,7 +12,8 @@ import {
   type Mark,
   type Review,
 } from "../lib/local";
-import { defaultPlayers, summarise, taggedCount, type PointTags, type Tags } from "../lib/tags";
+import { defaultPlayers, plainTags, summarise, taggedCount, type AutoTags, type PointTags, type Tags } from "../lib/tags";
+import { AutoSuggest } from "./AutoSuggest";
 import { PlayerSummary } from "./PlayerSummary";
 import { TagPanel } from "./TagPanel";
 
@@ -48,6 +49,8 @@ export function LocalMatch({ id }: { id: string }) {
   const [current, setCurrent] = useState(0);
   const [autoStop, setAutoStop] = useState(true);
   const [tags, setTags] = useState<Tags | null>(null);
+  const [auto, setAuto] = useState<AutoTags | null>(null);
+  const [source, setSource] = useState<"mine" | "auto">("mine");
   const video = useRef<HTMLVideoElement>(null);
   const stopAt = useRef<number | null>(null);
 
@@ -64,6 +67,10 @@ export function LocalMatch({ id }: { id: string }) {
       () => setTags(fresh()),
     );
   }, [a, id, tags]);
+
+  useEffect(() => {
+    local.autoTags(id).then((t) => setAuto(t.points ? (t as AutoTags) : null), () => setAuto(null));
+  }, [id]);
 
   const saveTags = (next: Tags) => {
     setTags(next);
@@ -118,7 +125,8 @@ export function LocalMatch({ id }: { id: string }) {
   const setsWon = [0, 1].map((t) => summary.filter((s) => s.final[t] > s.final[1 - t]).length);
   const missing = summary.reduce((n, s) => n + s.missing, 0);
   const key = p ? pointKey(p) : "";
-  const stats = summarise(points, tags);
+  const shown = source === "auto" && auto ? plainTags(auto, tags.players) : tags;
+  const stats = summarise(points, shown);
   const pointTags: PointTags = tags.points[key] ?? { attacks: [] };
 
   return (
@@ -197,6 +205,15 @@ export function LocalMatch({ id }: { id: string }) {
                 לעצור בסוף הראלי · חיצים במקלדת: נקודה קודמת/הבאה
               </label>
               <h3>תיוג הנקודה</h3>
+              {auto && (
+                <AutoSuggest
+                  attacks={auto.points[key]?.attacks}
+                  players={tags.players}
+                  onSeek={(t) => { const v = video.current; if (v) { stopAt.current = null; v.currentTime = Math.max(0, t - 2); void v.play(); } }}
+                  onCopy={() => saveTags({ ...tags, points: { ...tags.points, [key]: { ...pointTags,
+                    attacks: (auto.points[key]?.attacks ?? []).map(({ player, outcome, defended }) => ({ player, outcome, defended })) } } })}
+                />
+              )}
               <TagPanel
                 key={key}
                 players={tags.players}
@@ -268,7 +285,9 @@ export function LocalMatch({ id }: { id: string }) {
       <PlayerSummary
         players={tags.players}
         stats={stats}
-        tagged={taggedCount(tags)}
+        source={source}
+        onSource={auto ? setSource : undefined}
+        tagged={taggedCount(shown)}
         total={points.length}
         onRename={(i, name) =>
           saveTags({ ...tags, players: tags.players.map((pl, k) => (k === i ? { ...pl, name } : pl)) })

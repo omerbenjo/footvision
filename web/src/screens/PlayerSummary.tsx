@@ -14,9 +14,11 @@ function heat(count: number, max: number): React.CSSProperties {
   };
 }
 
-export function PlayerSummary({ players, stats, tagged, total, onRename }: {
+export function PlayerSummary({ players, stats, source, onSource, tagged, total, onRename }: {
   players: Player[];
   stats: PlayerStats[];
+  source: "mine" | "auto";
+  onSource?: (s: "mine" | "auto") => void;
   tagged: number;
   total: number;
   onRename: (i: number, name: string) => void;
@@ -32,7 +34,15 @@ export function PlayerSummary({ players, stats, tagged, total, onRename }: {
     <section className="card">
       <div className="row between">
         <h2>סיכום לפי שחקן</h2>
-        <span className="muted">מתוך התיוג שלך · תויגו {tagged} מתוך {total} נקודות</span>
+        <span className="muted">
+          {onSource && (
+            <span className="seg">
+              <button className={source === "mine" ? "on" : ""} onClick={() => onSource("mine")}>התיוג שלי</button>
+              <button className={source === "auto" ? "on" : ""} onClick={() => onSource("auto")}>אוטומטי</button>
+            </span>
+          )}
+          {source === "auto" ? "מהתיוג האוטומטי" : "מתוך התיוג שלך"} · תויגו {tagged} מתוך {total} נקודות
+        </span>
       </div>
       <div className="tag-players">
         {players.map((pl, i) => (

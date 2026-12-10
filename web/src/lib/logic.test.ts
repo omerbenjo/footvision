@@ -4,7 +4,7 @@ import { addClick, complete, emptyClicks, nextLabel, toImagePx, toRequest, undoC
 import { toSvg, viewBox } from "./court";
 import { clock } from "./labels";
 import { fmtTime, playWindow, sets, teamNames, type LocalPoint } from "./local";
-import { defaultPlayers, summarise, taggedCount, type Tags } from "./tags";
+import { defaultPlayers, plainTags, summarise, taggedCount, type AutoTags, type Tags } from "./tags";
 import { parse, screenFor } from "./route";
 import { slices, uploadParts } from "./upload";
 import { consentProblems } from "../screens/Upload";
@@ -168,5 +168,17 @@ describe("attack tags", () => {
     expect([s[1].free, s[1].attacks]).toEqual([1, 0]);
     expect([s[3].shark[3], s[3].sharkPoints, s[3].attacks, s[3].netFouls]).toEqual([1, 1, 0, 1]);
     expect(taggedCount(tags)).toBe(3);
+  });
+});
+
+describe("auto tags", () => {
+  it("drop time and doubts when used as plain tags", () => {
+    const players = defaultPlayers(["A e B", "C e D"]);
+    const auto: AutoTags = { players, points: { "1-1": { attacks: [
+      { player: 1, outcome: { kind: "zone", zone: 4 }, defended: false, t: 12.3, unsure: ["שחקן"] },
+    ] } } };
+    const plain = plainTags(auto, players);
+    expect(plain.points["1-1"].attacks).toEqual([{ player: 1, outcome: { kind: "zone", zone: 4 }, defended: false }]);
+    expect(taggedCount(plain)).toBe(1);
   });
 });
