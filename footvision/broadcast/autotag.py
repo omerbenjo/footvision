@@ -10,7 +10,10 @@ Inputs per point: the detections (`broadcast detect`), the frame-to-reference ho
    crossing of a rally is the serve of the previous point's winner, and an attack that lands
    untouched in the court is the point winner's. Sides change every 6 points.
 4. **Tags:** attacks and free balls (not the serve) in the tag screen's format, each with the
-   reasons it may be wrong (`auto_tags`). Which of the two teammates sent it is a guess from
+   reasons it may be wrong (`auto_tags`). Dug or not comes from the rally: dug when the
+   ball crossed back later in the rally, not dug when it was the rally's last crossing and
+   the attackers won the point on the scoreboard; else the touch rule of `find_events`.
+   Which of the two teammates sent it is a guess from
    the side of the court they stood on, and is always flagged.
 """
 
@@ -233,6 +236,7 @@ def auto_tags(
         side0 = None if s0 is None else s0 * (-1 if side_flipped(p["before"]) else 1)
         rally = _rally(p, events[key])
         first = rally[0] if rally else None
+        last = rally[-1] if rally else None
         attacks = []
         for e in events[key]:
             stats[e.kind] += 1
@@ -266,9 +270,16 @@ def auto_tags(
             else:
                 stats["attack_no_outcome"] += 1
                 continue
+            # dug: the rally went on after it; not dug: it ended the point for the attackers
+            defended = bool(e.defended)
+            if any(e is r for r in rally) and e is not last:
+                defended = True
+            elif e is last and team == p.get("winner") and outcome["kind"] == "zone":
+                defended = False
+                stats["point_won_on_it"] += 1
             t = e.t_touch if e.t_touch is not None else e.t_cross
             player = mates[0] if y < 0.5 else mates[1]
-            attacks.append({"player": player, "outcome": outcome, "defended": bool(e.defended),
+            attacks.append({"player": player, "outcome": outcome, "defended": defended,
                             "t": round(t, 1), "unsure": unsure})  # fmt: skip
             stats["tagged"] += 1
         out[key] = {"attacks": attacks}

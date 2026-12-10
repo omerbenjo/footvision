@@ -128,3 +128,16 @@ def test_weak_side_vote_flags_the_team() -> None:
 def test_events_json_round_trip() -> None:
     back = events_from_json(events_json(EVENTS))
     assert back == EVENTS
+
+
+def test_dug_follows_the_rally_and_the_board() -> None:
+    evs = {**EVENTS, "1-1": [ev(1, -1, "unknown"),
+                   ev(3, 1, "attack", sender_ground=(0.1, 0.8), outcome="zone", zone=4),
+                   ev(5, -1, "free", sender_ground=(-0.5, 0.3)),
+                   ev(7, 1, "attack", sender_ground=(0.1, 0.2), outcome="zone", zone=1,
+                      defended=True)]}  # fmt: skip
+    doc, stats = auto_tags(POINTS, evs, PLAYERS, CFG)  # sides from the serves of 1-2 and 1-3
+    attacks = doc["points"]["1-1"]["attacks"]
+    # the first attack was returned (rally went on); the last one won the point for team 0
+    assert [a["defended"] for a in attacks] == [True, True, False]
+    assert stats["point_won_on_it"] == 1

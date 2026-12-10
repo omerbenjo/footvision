@@ -885,10 +885,29 @@ may be wrong. The local viewer shows it next to the manual tags (toggle "התי�
   every 6 points.
 * **Player inside a team:** guessed from the side of the court they stand on and always
   flagged ("איזה מבין שני השחקנים: ניחוש").
+* **Dug or not:** from the rally, not from the touch rule alone. An attack is dug when the
+  ball crossed back later in the rally. It is not dug when it was the rally's last crossing
+  and the attackers won the point on the scoreboard. Otherwise the touch rule decides. On its
+  own the touch rule marked all 17 winning last attacks as dug, because a ball landing next to
+  a receiver counted as touched.
 
 **Also flagged:**
 * a weak side vote, below 2:1 or fewer than 3 votes ("איזו קבוצה: לא בטוח");
 * a distance from the net within 0.5 m of the 1.5 m limit.
+
+**First match (OBOKqIG2syQ, 61 points):**
+* **Crossings:** 272 found (241 inside rally windows). Senders were found for 124 of them
+  (32 attacks, 82 free balls, 10 serves); the other 148 have no sender.
+* **Tags written:** 100.
+  * free balls: 69;
+  * zone attacks: 28, of which 9 ended the point;
+  * out: 3.
+* **Team sides:** team 0 started on the left in both sets (votes 21:10 and 24:8). Votes
+  agree best with a side change every 6 points: 71% of votes, against 56–59% for 4, 5, 7,
+  8 or no change.
+* **Team colours:** both teams wear the same blue shirt, so colour cannot tell them apart.
+* **Player inside a team:** the guess is biased. Per player: 47 / 10 within one team and
+  29 / 14 in the other. Per-player counts are not usable yet.
 
 **Status:** not measured against manual tags. On point 1-11 a shark attack tagged by hand
 (zone 6) was not found as an attack. Many crossings have no sender, mostly serves seen after
