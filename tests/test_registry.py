@@ -12,7 +12,9 @@ def test_registry_is_a_valid_dag() -> None:
     assert order.index("ball") < order.index("rally") < order.index("touches")
 
 
-def test_phase0_default_run() -> None:
-    to_run, _, skipped = select_stages(all_stages())
-    assert to_run == ["probe", "court", "ball", "rally"]
-    assert set(skipped) == {"players", "pose", "touches", "stats", "insights"}
+def test_default_run_covers_every_implemented_stage() -> None:
+    stages = all_stages()
+    to_run, _, skipped = select_stages(stages)
+    assert set(to_run) == {s.name for s in stages if s.implemented}
+    assert set(skipped) == {s.name for s in stages if not s.implemented}
+    assert {"probe", "court", "motion", "ball", "players", "rally"} <= set(to_run)

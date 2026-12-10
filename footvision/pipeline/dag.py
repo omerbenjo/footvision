@@ -23,7 +23,7 @@ import inspect
 import json
 import logging
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -291,7 +291,10 @@ def run_dag(
     only: str | None = None,
     force: bool = False,
     options: dict[str, Any] | None = None,
+    on_event: Callable[[str, str, float], None] | None = None,
 ) -> RunReport:
+    """Run the selected stages in order. `on_event(stage, state, elapsed_s)` is called with
+    state running / cached / done / failed (progress reporting for the API worker)."""
     by_name = _index(stages)
     to_run, forced, skipped = select_stages(stages, targets, from_stage, only)
     report = RunReport(video.video_id, pipeline_version, skipped=skipped)
@@ -336,14 +339,23 @@ def run_dag(
             hashes[name] = meta["artifact_sha256"]
             report.results.append(StageResult(name, artifacts[name], cached=True, elapsed_s=0.0))
             log.info("[%s] cached -> %s", name, artifacts[name])
+            if on_event:
+                on_event(name, "cached", 0.0)
             continue
 
         if not stage.implemented:
             raise NotImplementedError(f"stage '{name}' is a stub in this phase")
         out_dir.mkdir(parents=True, exist_ok=True)
         log.info("[%s] running", name)
+        if on_event:
+            on_event(name, "running", 0.0)
         t0 = time.perf_counter()
-        artifact = stage.run(ctx)
+        try:
+            artifact = stage.run(ctx)
+        except Exception:
+            if on_event:
+                on_event(name, "failed", time.perf_counter() - t0)
+            raise
         elapsed = time.perf_counter() - t0
         # External inputs may have been created during the run (interactive tools).
         key = cache_key(stage, config, video, input_hashes, stage.external_inputs(ctx))
@@ -369,6 +381,8 @@ def run_dag(
         hashes[name] = artifact_hash
         report.results.append(StageResult(name, artifact, cached=False, elapsed_s=elapsed))
         log.info("[%s] done in %.2fs -> %s", name, elapsed, artifact)
+        if on_event:
+            on_event(name, "done", elapsed)
 
     (run_dir / "run.json").write_text(json.dumps(report.to_json(), indent=2) + "\n")
     return report

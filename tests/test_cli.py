@@ -28,10 +28,3 @@ def test_eval_ball_on_fixture(tmp_path) -> None:  # type: ignore[no-untyped-def]
     )
     assert r.exit_code == 0, r.output
     assert "OVERALL" in r.output and "0.800" in r.output
-
-
-def test_later_phase_evals_exit_2() -> None:
-    for name in ("rally", "touches", "players"):
-        r = runner.invoke(app, ["eval", name])
-        assert r.exit_code == 2
-        assert "Phase" in r.output

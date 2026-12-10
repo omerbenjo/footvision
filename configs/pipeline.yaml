@@ -4,6 +4,8 @@
 court:
   size_m: 8.5            # 8 / 8.5 / 9 — side length of each (square) half; chosen in the calibration screen
   net_height_m: 2.2
+  motion_check_every_frames: 30   # additive keys below each section: DECISIONS.md ADR-0020
+  motion_max_shift_px: 3
 rules:
   max_touches_per_side: 3
   no_consecutive_touch: true
@@ -17,16 +19,54 @@ ball:
   heatmap_threshold: 0.5
   max_residual_px: 25
   max_gap_frames: 8
+  bounce_min_down_speed_mps: 2.0   # image speed / local px-per-metre (ADR-0024)
+  bounce_min_player_dist_m: 1.0
+  radius_m: 0.11            # size-5 ball; landing positions are mapped at this height
+  bounce_k_frames: 3
+  bounce_max_out_m: 3.0
+  bounce_bbox_margin: 0.1
+  bounce_max_after_ratio: 0.25
+  bounce_nms_s: 0.3
 players:
   det_conf: 0.4
   court_margin_m: 2.0
   reid_max_gap_s: 2.0
   reid_max_dist_m: 1.5
   max_speed_mps: 10
+  model_size: medium        # RF-DETR COCO checkpoint (Apache-2.0); "base" is deprecated upstream
+  det_every_frames: 2
+  det_batch_size: 8
+  track_activation_conf: 0.5
+  track_high_conf: 0.6
+  track_lost_s: 1.0
+  max_per_side: 2
+  max_overlap_frac: 0.1
+  reid_group_s: 0.25
+  interp_max_gap_s: 0.5
+  one_euro_min_cutoff: 1.0
+  one_euro_beta: 0.05
+  one_euro_d_cutoff: 1.0
+  preview_s: 60
+  # ADR-0030: RF-DETR medium fine-tuned on one `player` class (Colab, 10 epochs). Not in
+  # `weights pull`: put it at this path. Set all three back to null/null/person for COCO.
+  weights_file: players_ft/rfdetr-medium-players.pth
+  weights_sha256: f23d40156d80e7dc1901f4b98f99213c2fa1653863bd0a776e9df6c178e8bb2d
+  class_name: player
+pose:
+  window_frames: 10
+  model: rtmpose-m
+  min_bbox_px: 24
 rally:
   serve_still_s: 0.5
   serve_timeout_s: 15
   dead_after_lost_s: 2.0
+  dead_hold_s: 3.0
+  still_max_speed_mps: 0.5
+  serve_kick_min_speed_mps: 4.0
+  serve_zone_m: 2.5
+  net_stop_dist_m: 1.0
+  fallback_min_flight_s: 0      # 0 = only SERVE_READY starts a rally (ADR-0024)
+  team_side_window_s: 0.5
 touches:
   k_frames: 3
   min_turn_deg: 35
@@ -34,3 +74,122 @@ touches:
   max_dist_bbox_ratio: 0.25
   nms_window: 6
   attribution_window: 6
+  occlusion_max_gap_frames: 12
+  body_part_margin: 0.15
+  shark_max_net_dist_m: 2.0
+  violation_min_prob: 0.9
+  attribution_eps: 0.05         # body heights (ADR-0025)
+  min_ball_speed_px_s: 120
+  candidate_bbox_margin: 0.5
+  keypoint_min_conf: 0.3
+  foot_extension: 0.15
+  body_part_frames: 2
+training:
+  hard_window_s: 4.0
+  hard_low_conf: 0.5
+  hard_min_score: 0.25
+  hard_max_clips: 20
+  min_visible_frames: 10
+  coco_thumb_px: 48           # third-party COCO exports: thumbnail side for comparisons
+  coco_copy_box_tol_px: 1.5   # augmented copies: boxes equal up to rounding
+  coco_copy_min_corr: 0.93    # ... and thumbnails correlate (exposure / grayscale copies)
+  coco_twin_min_corr: 0.995   # held-out frame with a near-identical train frame
+  coco_twin_box_tol_px: 3.0
+  coco_seq_min_corr: 0.95     # frame n -> n+1 counts as a sequence step only within one shot
+stats:
+  line_uncertain_m: 0.30
+  heatmap_cell_m: 0.5
+insights:
+  min_insights: 3
+  max_insights: 5
+  use_llm: true               # false = template wording, no network call
+  llm_model: claude-opus-5-5  # wording only; receives rule results with slot labels, no names
+  llm_effort: low
+  language: he
+  clip_pad_s: 1.0
+  max_clips_per_insight: 3
+  clips: true
+  min_events: 3
+  coverage_gap_min_share: 0.4
+  coverage_gap_min_partner_dist_m: 1.0
+  reception_min_ratio: 1.5
+  serve_deep_m: 2.0
+  serve_min_diff: 0.2
+  defense_min_diff_m: 1.0
+  attack_min_share: 0.5
+broadcast:                  # TV broadcasts (ADR-0032); the screen layout is configs/broadcast/*.yaml
+  sample_fps: 5
+  thumb_width: 160
+  logo_min_corr: 0.6
+  ocr_min_conf: 0.5
+  ocr_scale: 3.0
+  crop_change: 4.0
+  min_state_s: 1.6
+  state_gap_s: 10
+  set_reset_min_total: 6
+  wipe_flat_std: 3.0
+  wipe_colour_tol: 25
+  wipe_min_frac: 0.25
+  wipe_gap_frames: 3
+  wipe_colours: 3
+  wipe_min_colour_share: 0.1
+  replay_max_s: 15
+  rally_check_min_s: 3
+  rally_check_max_s: 90
+  missed_point_penalty_s: 20
+  digit_boot_conf: 0.9        # digit templates, learnt per broadcast from confident OCR reads (ADR-0034)
+  digit_min_corr: 0.8
+  digit_k: 5
+  digit_min_height: 0.3
+  digit_max_height: 0.9
+  digit_max_width: 0.6
+  shot_fps: 1                 # main-camera shots: ResNet-18 features + logistic regression (ADR-0036)
+  shot_size: [320, 180]
+  shot_threshold: 0.5
+  shot_l2: 0.001
+  shot_iters: 200
+  shot_cv_folds: 5
+  shot_max_gap_s: 2
+  shot_min_s: 3
+  detect_fps: 10              # players + ball on live main-camera footage (ADR-0037)
+  detect_player_conf: 0.3
+  detect_ball_conf: 0.1
+  detect_batch: 8
+  detect_top_players: 12
+  detect_top_balls: 5
+  ball_weights_file: ball_ft/rfdetr-medium-ball.pth
+  ball_weights_sha256: 125b7117c9d6f527e0d69a372c6308c8b5626c98e7843d72a6e1bc438d248dcf
+  pano_ref_s: null            # main-camera frames registered to one reference second (ADR-0038)
+  pano_features: 2500
+  pano_frame_features: 1500
+  pano_ratio: 0.75
+  pano_ransac_px: 3.0
+  pano_min_inliers: 40
+  pano_frame_min_inliers: 30
+  pano_keyframes: 40
+  pano_workers: 6
+  court_half_m: 9.0           # attacks from detections on the court (ADR-0039); 9 m assumed
+  ball_min_conf: 0.15
+  ball_size_px: [8, 90]
+  ball_static_px: 6
+  ball_static_share: 0.25
+  ball_static_ref_px: 5
+  ball_static_ref_n: 3
+  ball_static_ref_dt_s: 0.5
+  ball_max_speed_px: 2500
+  ball_miss_cost: 2.5
+  player_min_conf: 0.5
+  player_court_x: 1.3
+  player_court_y: [-0.25, 1.3]
+  referee_box: [0.25, 0.02]
+  attack_max_m: 1.5
+  attack_near_m: 0.5
+  serve_min_x: 0.85
+  touch_max: 0.35
+  touch_before_s: 1.0
+  deep_from: 0.5
+  out_tol: 0.03
+  side_vote_ratio: 2.0
+  side_vote_min: 3
+  overlay_red_min: 140        # a video player's red progress bar over the board is ignored
+  overlay_red_margin: 60

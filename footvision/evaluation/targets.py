@@ -1,7 +1,7 @@
-"""Metric definitions for later phases (spec "Success metrics and evaluation").
+"""Metric definitions and MVP targets (spec "Success metrics and evaluation").
 
-Interfaces only; each raises NotImplementedError until its phase lands. MVP targets are the
-spec's initial estimates and get updated after the Phase 0 baseline.
+Targets are the spec's initial estimates; update them after the baseline on real footage.
+Implementations: `evaluation.ball` and `evaluation.events`; runner: `evaluation.harness`.
 """
 
 from __future__ import annotations
@@ -41,20 +41,8 @@ COURT = MetricSpec(
     "Court mapping", "position error on known check points on the sand", "<= 30 cm", 3
 )
 
-LATER_PHASE_METRICS = {
+METRICS = {
     "rally": (RALLY,),
     "touches": (TOUCHES, ATTRIBUTION, BODY_PART),
     "players": (PLAYERS, COURT),
 }
-
-
-def evaluate_rally(*_args: object) -> float:
-    raise NotImplementedError(RALLY.metric)
-
-
-def evaluate_touches(*_args: object) -> dict[str, float]:
-    raise NotImplementedError(TOUCHES.metric)
-
-
-def evaluate_players(*_args: object) -> dict[str, float]:
-    raise NotImplementedError(PLAYERS.metric)

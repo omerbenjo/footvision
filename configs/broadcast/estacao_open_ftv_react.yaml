@@ -1,0 +1,18 @@
+# Estação Open broadcast as re-streamed by FTV Live "React" (webcam box bottom right).
+# Boxes are x1 y1 x2 y2 in 1920x1080 pixels.
+name: estacao_open_ftv_react
+frame_size: [1920, 1080]
+reference_s: 630
+scoreboard:
+  logo: [20, 977, 100, 1050]
+  points:
+    - [150, 972, 228, 1012]
+    - [150, 1012, 228, 1062]
+  sets:
+    - [105, 972, 148, 1012]
+    - [105, 1012, 148, 1062]
+masks:
+  - [1460, 820, 1920, 1080]   # streamer webcam
+  - [895, 955, 1025, 1075]    # FTV LIVE logo
+  - [0, 960, 470, 1080]       # scoreboard
+wipe_examples_s: [1459, 1471, 750]

@@ -127,6 +127,7 @@ def test_fixture_parquet_matches_schema(fixtures_dir: Path) -> None:
         "court_y",
         "conf",
         "outlier",
+        "interpolated",
     ]
 
 

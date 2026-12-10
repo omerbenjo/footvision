@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,3 +73,31 @@ def read_frame(path: Path, index: int) -> Frame:
     for frame in iter_frames(path, start=index, stop=index + 1):
         return frame
     raise ValueError(f"frame {index} out of range for {path}")
+
+
+def iter_selected_frames(path: Path, frames: Iterable[int]) -> Iterator[tuple[int, Frame]]:
+    """Yield (index, BGR frame) for the given frame indices, in increasing order.
+
+    Reads sequentially (grab without decoding the frames that are skipped), which is exact
+    for every codec, unlike seeking.
+    """
+    wanted = sorted(set(frames))
+    if not wanted:
+        return
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise OSError(f"cannot open video: {path}")
+    try:
+        idx, k = 0, 0
+        while k < len(wanted):
+            if not cap.grab():
+                break
+            if idx == wanted[k]:
+                ok, frame = cap.retrieve()
+                if not ok:
+                    break
+                yield idx, np.asarray(frame, dtype=np.uint8)
+                k += 1
+            idx += 1
+    finally:
+        cap.release()
